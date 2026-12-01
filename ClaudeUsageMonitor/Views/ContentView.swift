@@ -423,7 +423,7 @@ struct ContentView: View {
                     .foregroundStyle(.tertiary)
             }
             Divider().opacity(0.3).padding(.vertical, 14)
-            AutowakeDetail(status: autowake.services["antigravity"], caveat: "Warms Gemini models only; Claude and GPT models are not warmed")
+            AutowakeDetail(status: autowake.services["antigravity"], caveat: nil)
         }
         .padding(14)
         .background(Color.primary.opacity(0.04))
