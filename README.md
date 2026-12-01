@@ -1,261 +1,51 @@
-# ClaudeUsageMonitor · v2.2.1
+# QuotaWindow
 
-> **About this fork** — Personal fork of Dan Butuc's Claude Usage Monitor (MIT), extended to show
-> Antigravity quota (read with `agy -p /usage`, which never sends a prompt) and Autowake status from a
-> Mac mini. Provider logos in `ClaudeUsageMonitor/Assets/Providers/` come from
-> [CodexBar](https://github.com/steipete/CodexBar) (MIT). The upstream update check is disabled.
+See and steer the rolling **quota windows** of AI coding subscriptions — Claude Code
+and Antigravity today, Codex next. A five-hour window starts at the first request,
+so QuotaWindow shows how much of each window is used, who opened it, and prewarms it
+on a schedule so the reset lands where your working hours need it.
 
+## Two roles, one repo
 
-A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usage in real time — no API key needed.
+| Role | Machine | What it does | Install |
+|---|---|---|---|
+| **server** | the always-on Mac (here a headless Mac mini) | schedules and sends the prewarm requests (weekday and weekend times), checks sign-in inside the login session, keeps the status | `./install.sh server` |
+| **app** | the Mac you work on | menu bar app with per-service quota, sessions and prompt cache, prewarm controls, 7-day patterns; `autowake` remote | `./install.sh app` |
 
-<img src="ClaudeUsageMonitor/Assets/AppIcon_128.png" width="128" alt="App Icon" />
-
----
-
-## Changelog
-
-### v2.2.1
-- **Hourly update check** — app now checks for new versions every hour in the background, not just at launch
-- **In-app download** — when an update is available, click "Update Now" to download the DMG directly in the app; a progress bar is shown during download; click "Open & Install" when ready — Finder opens the DMG for a 1-step drag-install
-
-### v2.2.0
-- **Claude Design usage bar** — new weekly progress bar for Claude Design usage, shown automatically when your plan has Claude Design allocation; tracks the `seven_day_omelette` bucket from the API
-
-### v2.1.0
-- **Daily routine runs** — new progress bar tracking Claude Code Routine run budget per day (Pro: 5/day, Max: 15/day, Team/Enterprise: 25/day); shown automatically when your plan includes Routines
-- **Routine run notifications** — alerts when 1 run remains and when all runs are exhausted for the day
-- Data fetched from a dedicated API endpoint (`/v1/code/routines/run-budget`), plan limits are read directly from the API — no hardcoding
-
-### v2.0.0
-- **Direct API** — migrated from DOM scraping + JS injection (WKWebView) to direct URLSession calls against Claude's internal REST API; faster, more reliable, no page-load delays
-- **Sonnet usage bar** — dedicated weekly progress bar for Sonnet model usage (Max plan only), contributed by [DukeOfCheese](https://github.com/DukeOfCheese)
-- **Extra usage bar** — monthly credit spend progress when Extra Usage is enabled on your account, contributed by [DukeOfCheese](https://github.com/DukeOfCheese)
-- **Cleaner auth flow** — session key extracted once from login WKWebView; all subsequent requests are plain URLSession with no browser overhead
-
----
-
-## Demo
-
-<img src="screenshots/recording.gif" alt="ClaudeUsageMonitor demo" />
-
-<img src="screenshots/Screenshot.png" width="260" alt="ClaudeUsageMonitor popover" />
-<img src="screenshots/Extra Usage.png" width="260" alt="ClaudeUsageMonitor - extra usage bar" />
-
----
-
-## Features
-
-- **Menu-bar only** — no Dock icon, stays out of your way
-- **Burn rate display** — menu bar shows estimated time left (`~45min left | 42%`) based on actual usage pace; falls back to percentage when idle
-- **Colour-coded icon** — green → orange → red as usage climbs
-- **Multi-bar dashboard** — separate horizontal bars for Current session, Weekly limits (all models), Sonnet-specific usage (Max plan), and Claude Design usage
-- **Daily routine runs** — tracks Claude Code Routine run budget per day (Pro: 5, Max: 15, Team/Enterprise: 25), shown automatically when your plan includes Routines
-- **Extra usage tracking** — displays monthly credit spend progress when Extra Usage is enabled on your account
-- **Direct API** — reads data straight from Claude's internal API; no DOM scraping, no JS injection
-- **Reset countdowns** — "Resets in X hr Y min" for the session window; "Resets [Day] [Time]" for weekly limits
-- **Configurable auto-refresh** — 30s / 1m / 2m / 5m / 10m, set via right-click menu
-- **Native notifications** — contextual alerts at 75%, 80%, 90%, 95%, 100% usage, on session reset, and when routine runs are running low or exhausted
-- **Smart tip banner** — in-popover tip that updates as usage climbs (75→80→90→95%)
-- **Stale data indicator** — icon turns grey and shows ⚠ if data is older than 10 minutes
-- **Right-click context menu** — quick usage info and settings without opening the popover
-- **In-app update banner** — notified when a new version is available on GitHub; checks every hour automatically
-- **One-click update download** — "Update Now" downloads the DMG in-app with a progress bar; "Open & Install" opens it in Finder for drag-install (1 step)
-- **Persisted login** — you only log in once; session is reused automatically
-
----
-
-## Installation (recommended — pre-built DMG)
-
-> **Requires macOS 13 Ventura or later.**
-
-### Step 1 — Download
-
-Download the latest **ClaudeUsageMonitor.dmg** from the [Releases page](https://github.com/theDanButuc/Claude-Usage-Monitor/releases/latest).
-
-### Step 2 — Install
-
-1. Double-click `ClaudeUsageMonitor.dmg` to mount it
-2. Drag **ClaudeUsageMonitor** into the **Applications** folder shortcut
-
-### Step 3 — First launch (Gatekeeper bypass)
-
-Because the app is **ad-hoc signed** (not yet notarized with an Apple Developer ID), macOS will block it on first open.
-
-**Do this once:**
+The app never sends a model request. It reads quota with read-only calls
+(claude.ai usage API, `agy -p /usage`) and asks the server over SSH
+(`prewarm status|on|off|set|now`). The server is the only place that schedules or
+sends anything.
 
 ```
-Right-click ClaudeUsageMonitor.app → Open → Open
+app/      menu bar app (Swift, builds with Xcode Command Line Tools: app/scripts/build.sh)
+server/   prewarm.py · claude/ (bash runner) · antigravity/ · codex/
+cli/      autowake — the remote you type in a terminal on the app machine
 ```
 
-Or via Terminal:
+## What the server needs, and why
 
-```bash
-xattr -cr /Applications/ClaudeUsageMonitor.app
-open /Applications/ClaudeUsageMonitor.app
-```
+`prewarm doctor` on the server lists what is missing. The one that fails silently:
 
-> You will **not** need to do this again after the first successful launch.
+- **Automatic login.** The prewarm agents are LaunchAgents and the Claude and
+  Antigravity credentials live in the login Keychain; both need a logged-in session.
+  After a power cut the Mac restarts (`pmset autorestart 1`) but waits at the login
+  window, and prewarm stops without an error. Turn on System Settings → Users &
+  Groups → Automatic login (needs FileVault off).
 
-### Step 4 — Log in to Claude
+Sign-in is checked only inside the login session (`prewarm check`, every 6 h): over
+SSH the Keychain is out of reach and both CLIs report "signed out" even when they
+are not. The app shows **Sign-in needed** (credentials expired: screen-share in and
+sign in) separately from **Mac mini not logged in** (the check hasn't run).
 
-A browser window opens automatically on first run. Log in to your Claude.ai account normally. The window closes by itself when login succeeds and the app icon appears in your menu bar.
+## Things that break quietly
 
-### Homebrew (alternative)
+- Claude's `server/claude/sync.sh` and `toggle.sh on` rewrite a single daily
+  schedule from `PING_TIMES`, dropping the weekday/weekend split. Use `prewarm`.
+- Model names change. Antigravity prewarm asks `agy models` each time and picks the
+  lightest model per quota group; Claude uses the `haiku` alias.
 
-```bash
-brew tap theDanButuc/tap
-brew install --cask claude-usage-monitor
-```
+## Credits
 
----
-
-## Usage
-
-| Element | Meaning |
-|---------|---------|
-| **Green** `12% \| 24%` | Plenty of messages left (< 50 % used) |
-| **Orange** `~45min left \| 62%` | Burn rate active — estimated time left shown |
-| **Red** `~8min left \| 91%` | Almost out — act fast |
-| **Grey** `⚠ ~45min left \| 24%` | Data is stale (last update > 10 min ago) |
-
-The left value shows **estimated time left** (burn rate) when active, or **Current session %** when idle. The right value is always **Weekly limits %**.
-
-**Left-click** the icon to open the popover:
-
-- **Plan usage limits** section with progress bars:
-  - **Current session** — rate-limit window usage with "Resets in X hr Y min" countdown
-  - **Weekly limits / All models** — billing-period usage with reset day and time (e.g. "Resets Fri 10:00 AM")
-  - **Sonnet** — Sonnet-specific weekly usage (Max plan only)
-  - **Claude Design** — weekly Claude Design usage bar, shown automatically when your plan includes a Claude Design allocation
-  - **Extra usage** — monthly credit spend bar (X of Y credits), shown only when Extra Usage is enabled on your account
-  - **Daily routine runs** — run budget bar for Claude Code Routines (shown when your plan includes Routines)
-- **Refresh button** (↻) — force an immediate refresh
-- **Quit button** — exit the app
-
-**Right-click** the icon for a quick context menu:
-
-- Current usage and reset countdown at a glance
-- **Refresh Interval** submenu — choose 30s / 1m / 2m / 5m / 10m (persisted across launches)
-- **Refresh Now** — immediate refresh
-- **Quit**
-
----
-
-## Building from source
-
-You need **Xcode Command Line Tools** (free) — full Xcode is not required.
-
-```bash
-xcode-select --install   # if not already installed
-```
-
-Clone and build:
-
-```bash
-git clone https://github.com/theDanButuc/Claude-Usage-Monitor.git
-cd Claude-Usage-Monitor
-
-bash scripts/build.sh             # native arch (arm64 or x86_64)
-bash scripts/build.sh --universal # universal binary (arm64 + x86_64)
-```
-
-Produces `dist/ClaudeUsageMonitor-vX.X.X.dmg` ready to install.
-
-### Regenerate the app icon
-
-```bash
-swift scripts/make_icon.swift
-# Produces /tmp/AppIcon.icns — copy to ClaudeUsageMonitor/Assets/AppIcon.icns
-```
-
-
----
-
-## How it works
-
-### Data source
-
-The app calls Claude's internal REST API directly:
-
-- `GET /api/organizations` — resolves your organisation ID (cached after first call)
-- `GET /api/organizations/{org_id}/usage` — returns utilization percentages and reset timestamps for all windows (`five_hour`, `seven_day`, `seven_day_sonnet`, `seven_day_omelette`, `extra_usage`)
-- `GET /v1/code/routines/run-budget` — returns daily routine run budget (`used` / `limit`); called automatically after each usage refresh
-
-Auth is via the `sessionKey` cookie, extracted from the login WKWebView after OAuth and stored in `UserDefaults`. All subsequent requests are plain `URLSession` calls — no WKWebView or JS injection at runtime.
-
-### Session persistence
-
-On first launch a browser window opens so you can log in to Claude.ai. The `sessionKey` cookie is extracted and stored locally. If the session expires, the login window reappears automatically.
-
----
-
-## Troubleshooting
-
-| Symptom | Fix |
-|---------|-----|
-| "Cannot be opened because the developer cannot be verified" | Right-click → Open, or run `xattr -cr /Applications/ClaudeUsageMonitor.app` |
-| Login window keeps appearing | Your Claude session expired — log in again |
-| All bars show 0% | Session key may be invalid — quit, delete the app from Applications, reinstall and log in again |
-| Sonnet bar not visible | Only shown on Max plan accounts |
-| Extra usage bar not visible | Only shown when Extra Usage is enabled on your Claude account |
-| Routine runs bar not visible | Only shown when your plan includes Claude Code Routines (Pro, Max, Team, Enterprise) |
-| Claude Design bar not visible | Only shown when your plan includes a Claude Design allocation and usage is above 0% |
-| Icon missing from menu bar | Quit via the popover's Quit button and re-open the app |
-| App won't launch after macOS update | Rebuild from source with the updated SDK |
-
----
-
-## Project structure
-
-```
-ClaudeUsageMonitor/
-├── ClaudeUsageMonitor/
-│   ├── ClaudeUsageMonitorApp.swift   # @main entry point
-│   ├── AppDelegate.swift             # Status bar, popover, refresh timer
-│   ├── LoginWindowController.swift   # Full-screen login WebView
-│   ├── Models/
-│   │   └── UsageData.swift           # Data model + computed helpers
-│   ├── Services/
-│   │   ├── ClaudeAPIService.swift    # URLSession-based API client (replaces WebScrapingService)
-│   │   ├── NotificationService.swift # Usage threshold & reset notifications
-│   │   └── UpdateService.swift       # GitHub Releases update check
-│   ├── Views/
-│   │   ├── ContentView.swift         # Popover UI (two-bar dashboard)
-│   │   └── CircularProgressView.swift
-│   ├── Assets/
-│   │   └── AppIcon.icns              # All 10 icon sizes
-│   ├── Info.plist
-│   └── ClaudeUsageMonitor.entitlements
-├── scripts/
-│   ├── build.sh                       # Local build + DMG script
-│   └── make_icon.swift               # Icon generator (Swift script)
-├── screenshots/
-│   └── popover.png                   # App screenshot
-├── .github/workflows/
-│   ├── release.yml                   # CI: build & publish DMG on git tag
-│   └── update-homebrew-tap.yml       # CI: update Homebrew cask after release
-├── project.yml                        # XcodeGen spec
-└── .gitignore
-```
-
----
-
-## Requirements
-
-- macOS 13 Ventura or later
-- An active Claude.ai account (Free, Pro, Team, or Max)
-- Internet connection
-
----
-
-## License
-
-MIT License. Feel free to use Claude Usage Monitor and contribute.
-
----
-
-## Acknowledgements
-
-| | |
-|---|---|
-| [![DukeOfCheese](https://github.com/DukeOfCheese.png?size=50)](https://github.com/DukeOfCheese) | **[DukeOfCheese](https://github.com/DukeOfCheese)** — proposed the migration from DOM scraping to direct API calls, the Sonnet usage bar, and the extra usage bar ([PR #3](https://github.com/theDanButuc/Claude-Usage-Monitor/pull/3)). These ideas shaped v2.0.0. |
+Started as a fork of Dan Butuc's Claude Usage Monitor (MIT; original README in
+`app/README-upstream.md`). Provider logos from [CodexBar](https://github.com/steipete/CodexBar) (MIT).

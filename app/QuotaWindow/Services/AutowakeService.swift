@@ -10,6 +10,9 @@ struct AutowakeStatus {
     var lastTime: Date?
     var lastOutcome: String?     // "ok", "disabled", "failed"…
     var lastDetail: String?
+    /// Sign-in on the Mac mini, checked inside its login session (never over SSH):
+    /// ok / needs_sign_in / no_session (check hasn't run: nobody logged in) / error / unknown
+    var authState: String = "unknown"
     var models: [String: String] = [:]     // group → model used by the newest run
     var catalogCount: Int?
     var catalogChangedAt: Date?
@@ -18,6 +21,16 @@ struct AutowakeStatus {
     var catalogRemoved: [String] = []
 
     var lastOK: Bool { lastOutcome == "ok" }
+
+    /// A plain sentence when sign-in needs attention, nil when fine.
+    var authProblem: String? {
+        switch authState {
+        case "needs_sign_in": return "Signed out on the Mac mini — screen-share in and sign in again"
+        case "no_session":    return "Mac mini has no login session — prewarm can't run until someone logs in"
+        case "error":         return "Couldn't check sign-in on the Mac mini"
+        default:              return nil
+        }
+    }
 
     /// Whether a window that started at `start` was opened by this prewarm run.
     func opened(windowStart start: Date) -> Bool {
@@ -81,7 +94,8 @@ final class AutowakeService: ObservableObject {
     @Published var busy: Set<String> = []          // services with a command in flight
     @Published var lastError: String?
 
-    private let host = "mac-mini"
+    /// SSH host of the server role; set by `./install.sh app` (QW_SERVER), default mac-mini.
+    private var host: String { UserDefaults.standard.string(forKey: "serverHost") ?? "mac-mini" }
     private let prewarm = "~/.local/bin/prewarm"
     private let queue = DispatchQueue(label: "AutowakeService")
     private var loading = false
@@ -156,6 +170,7 @@ final class AutowakeService: ObservableObject {
                                         lastTime: date(last?["time"]),
                                         lastOutcome: last?["outcome"] as? String,
                                         lastDetail: last?["detail"] as? String)
+            status.authState = ((s["auth"] as? [String: Any])?["state"] as? String) ?? "unknown"
             status.models = (s["models"] as? [String: String]) ?? [:]
             if let cat = s["catalog"] as? [String: Any] {
                 status.catalogCount = cat["count"] as? Int

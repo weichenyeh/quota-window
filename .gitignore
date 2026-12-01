@@ -34,3 +34,8 @@ IMPROVEMENTS.md
 SMART_TIPS_UI.md
 CLAUDE.md
 docs/superpowers/
+
+# Machine-local secrets (Kuma push URLs etc.) never belong in this public repo
+local.env
+*.env
+!*.env.example

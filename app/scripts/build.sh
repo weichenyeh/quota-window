@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# build.sh — Compile ClaudeUsageMonitor and produce a DMG for distribution.
+# build.sh — Compile QuotaWindow (the app role) and produce a DMG.
 # Works with only Xcode Command Line Tools installed (no Xcode.app required).
 #
 # Usage:
@@ -12,7 +12,7 @@ set -euo pipefail
 # ── Configuration ────────────────────────────────────────────────────────────
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
-SOURCE_DIR="$PROJECT_DIR/ClaudeUsageMonitor"
+SOURCE_DIR="$PROJECT_DIR/QuotaWindow"
 BUILD_DIR="$PROJECT_DIR/build"
 DIST_DIR="$PROJECT_DIR/dist"
 

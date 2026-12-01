@@ -88,7 +88,11 @@ struct CompactRow: View {
     }
 
     @ViewBuilder private var autowakeBadge: some View {
-        if let a = summary.autowake {
+        if let a = summary.autowake, let problem = a.authProblem {
+            Label(a.authState == "no_session" ? "Mac mini not logged in" : "Sign-in needed", systemImage: "person.crop.circle.badge.exclamationmark")
+                .foregroundStyle(.red)
+                .help(problem)
+        } else if let a = summary.autowake {
             HStack(spacing: 3) {
                 Image(systemName: a.enabled ? "alarm" : "alarm.waves.left.and.right")
                     .symbolRenderingMode(.hierarchical)
@@ -165,6 +169,10 @@ struct PrewarmControl: View {
                     smallButton("Prewarm now") { autowake.perform(service, ["now"]) }
                         .disabled(busy)
                         .help("Send one request now, even when switched off")
+                }
+                if let problem = s.authProblem {
+                    Label(problem, systemImage: "person.crop.circle.badge.exclamationmark")
+                        .font(.system(size: 11)).foregroundStyle(.red)
                 }
                 if let err = autowake.lastError, err.contains(service) {
                     Text(err).font(.system(size: 10)).foregroundStyle(.orange)

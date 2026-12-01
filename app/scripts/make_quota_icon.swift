@@ -1,7 +1,7 @@
 #!/usr/bin/swift
 // Draws the QuotaWindow icon: a rounded "window" frame with a stretch of it lit,
 // i.e. a time window rolling along. Writes AppIcon.iconset → AppIcon.icns and the
-// 64px header icon. Run from the repo root: swift scripts/make_quota_icon.swift
+// 64px header icon. Run from app/: swift scripts/make_quota_icon.swift
 import AppKit
 
 func draw(size: Int, background: Bool) -> NSImage {
@@ -50,7 +50,7 @@ func png(_ img: NSImage) -> Data {
     return rep.representation(using: .png, properties: [:])!
 }
 
-let assets = URL(fileURLWithPath: "ClaudeUsageMonitor/Assets")
+let assets = URL(fileURLWithPath: "QuotaWindow/Assets")
 let iconset = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("AppIcon.iconset")
 try? FileManager.default.removeItem(at: iconset)
 try! FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
