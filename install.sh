@@ -93,7 +93,7 @@ open -g /Applications/QuotaWindow.app
 
 echo
 if ssh -o BatchMode=yes -o ConnectTimeout=8 "$SERVER" '~/.local/bin/prewarm status' ; then
-  echo "OK  連得到 server（$SERVER）"
+  echo "OK  連得到 server（${SERVER}）"
 else
-  echo "缺  連不到 server（$SERVER）的 prewarm：先在那台執行 ./install.sh server"
+  echo "缺  連不到 server（${SERVER}）的 prewarm：先在那台執行 ./install.sh server"
 fi
