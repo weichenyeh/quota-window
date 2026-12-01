@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""QuotaWindow — 7-day usage habits from local logs (read-only, no network).
+
+Reads Claude Code transcripts (~/.claude/projects/*/*.jsonl) and Antigravity CLI
+transcripts (~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl)
+and writes ~/.cache/quotawindow/habits.json for the menu bar app.
+
+Per provider:
+  first_use   typical first message of the day (median; days start at 04:00 local),
+              split into weekdays and weekends
+  suggest     prewarm time = first_use - 4 h, rounded down to :00/:30, so the first
+              five-hour window resets about an hour into the work session
+  context     prompt tokens per turn (input + cache read + cache write): median, p90,
+              share of turns over 300k
+  cache_hit   cache-read share of all prompt tokens
+  cold        turns after > 5 min idle where < 10% of a > 20k prompt came from cache
+  hours       turns per local hour of day
+"""
+import collections
+import datetime as dt
+import glob
+import json
+import os
+import statistics
+
+DAYS = 7
+DAY_START_HOUR = 4
+OUT = os.path.expanduser("~/.cache/quotawindow/habits.json")
+
+
+def ts(s):
+    return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def claude_turns(since):
+    for f in glob.glob(os.path.expanduser("~/.claude/projects/*/*.jsonl")):
+        if os.path.getmtime(f) < since.timestamp():
+            continue
+        seen = set()
+        with open(f, errors="ignore") as fh:
+            for line in fh:
+                if '"usage"' not in line or '"assistant"' not in line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                m = d.get("message") or {}
+                u = m.get("usage") if isinstance(m, dict) else None
+                if d.get("type") != "assistant" or not u or d.get("isSidechain"):
+                    continue
+                if m.get("id") in seen:
+                    continue
+                seen.add(m.get("id"))
+                t = ts(d["timestamp"])
+                if t >= since:
+                    yield (d.get("sessionId"), t, u.get("input_tokens", 0),
+                           u.get("cache_read_input_tokens", 0), u.get("cache_creation_input_tokens", 0))
+
+
+def agy_turns(since):
+    pattern = "~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl"
+    for f in glob.glob(os.path.expanduser(pattern)):
+        if os.path.getmtime(f) < since.timestamp():
+            continue
+        sid = f.split("/brain/")[1].split("/")[0]
+        with open(f, errors="ignore") as fh:
+            for line in fh:
+                if "PLANNER_RESPONSE" not in line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if d.get("input_tokens") is None:
+                    continue
+                t = ts(d["created_at"])
+                if t >= since:
+                    yield (sid, t, int(d.get("input_tokens") or 0), int(d.get("cache_read_tokens") or 0), 0)
+
+
+def hhmm(minutes):
+    minutes = int(minutes) % (24 * 60)
+    return "%02d:%02d" % (minutes // 60, minutes % 60)
+
+
+def summarize(turns, tz):
+    turns = sorted(turns, key=lambda x: x[1])
+    if not turns:
+        return None
+    sizes = sorted(x[2] + x[3] + x[4] for x in turns)
+    total = sum(sizes) or 1
+    read = sum(x[3] for x in turns)
+
+    last, cold = {}, 0
+    for sid, t, inp, rd, wr in turns:
+        prev = last.get(sid)
+        last[sid] = t
+        prompt = inp + rd + wr
+        if prev and (t - prev).total_seconds() > 300 and prompt > 20000 and rd < 0.1 * prompt:
+            cold += 1
+
+    first = {}
+    for _, t, *_ in turns:
+        local = t.astimezone(tz)
+        day = (local - dt.timedelta(hours=DAY_START_HOUR)).date()
+        first.setdefault(day, local)
+    groups = {"weekday": [], "weekend": []}
+    for day, local in first.items():
+        groups["weekend" if day.weekday() >= 5 else "weekday"].append(local.hour * 60 + local.minute)
+    first_use, suggest = {}, {}
+    for kind, mins in groups.items():
+        if not mins:
+            continue
+        med = statistics.median(mins)
+        first_use[kind] = hhmm(med)
+        s = med - 4 * 60
+        suggest[kind] = hhmm(s - s % 30)
+
+    hours = [0] * 24
+    for _, t, *_ in turns:
+        hours[t.astimezone(tz).hour] += 1
+
+    return {
+        "turns": len(turns),
+        "sessions": len({x[0] for x in turns}),
+        "first_use": first_use,
+        "suggest": suggest,
+        "context": {"median": sizes[len(sizes) // 2], "p90": sizes[int(0.9 * (len(sizes) - 1))],
+                    "over_300k": round(sum(1 for s in sizes if s > 300_000) / len(sizes), 3)},
+        "cache_hit": round(read / total, 3),
+        "cold": cold,
+        "hours": hours,
+    }
+
+
+def main():
+    now = dt.datetime.now(dt.timezone.utc)
+    since = now - dt.timedelta(days=DAYS)
+    tz = dt.datetime.now().astimezone().tzinfo
+    result = {"generated_at": now.isoformat(timespec="seconds"), "days": DAYS, "providers": {}}
+    for name, source in (("claude", claude_turns), ("antigravity", agy_turns)):
+        summary = summarize(source(since), tz)
+        if summary:
+            result["providers"][name] = summary
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    tmp = OUT + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(result, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, OUT)
+
+
+if __name__ == "__main__":
+    main()

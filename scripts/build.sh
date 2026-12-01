@@ -16,8 +16,8 @@ SOURCE_DIR="$PROJECT_DIR/ClaudeUsageMonitor"
 BUILD_DIR="$PROJECT_DIR/build"
 DIST_DIR="$PROJECT_DIR/dist"
 
-APP_NAME="ClaudeUsageMonitor"
-BUNDLE_ID="com.yourname.ClaudeUsageMonitor"
+APP_NAME="QuotaWindow"
+BUNDLE_ID="io.github.weichenyeh.QuotaWindow"
 VERSION="1.5.0"
 UNIVERSAL=false
 
@@ -135,6 +135,12 @@ fi
 if [ -d "$SOURCE_DIR/Assets/Providers" ]; then
   cp "$SOURCE_DIR/Assets/Providers/"* "$APP_BUNDLE/Contents/Resources/"
   echo "✔ Provider icons copied"
+fi
+
+# Helper scripts the app runs (local, read-only)
+if [ -d "$SOURCE_DIR/Scripts" ]; then
+  cp "$SOURCE_DIR/Scripts/"*.py "$APP_BUNDLE/Contents/Resources/"
+  echo "✔ Scripts copied"
 fi
 
 # ── Ad-hoc code sign ─────────────────────────────────────────────────────────

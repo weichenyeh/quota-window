@@ -9,6 +9,10 @@ struct ContentView: View {
 
     @EnvironmentObject var autowake: AutowakeService
 
+    @EnvironmentObject var agySessions: AgySessionService
+
+    @EnvironmentObject var habits: HabitsService
+
     @AppStorage("panelLayout") private var layoutRaw = PanelLayout.tabs.rawValue
     @State private var tab = "overview"
     @State private var expanded: Set<String> = []
@@ -55,7 +59,7 @@ struct ContentView: View {
                     .frame(width: 20, height: 20)
             }
 
-            Text("AI Usage")
+            Text("QuotaWindow")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.primary)
 
@@ -388,6 +392,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 0) {
             cardTitle("Antigravity", icon: "antigravity")
 
+            // 1 · Quota windows, per model group
             if let usage = agy.usage {
                 TimelineView(.periodic(from: .now, by: 60)) { _ in
                     VStack(alignment: .leading, spacing: 0) {
@@ -396,13 +401,23 @@ struct ContentView: View {
                                 Divider().opacity(0.3).padding(.vertical, 14)
                             }
                             VStack(alignment: .leading, spacing: 10) {
-                                Text(group.name)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(.secondary)
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(group.name)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    if let opener = openerLabel(group) {
+                                        Text(opener).font(.system(size: 10)).foregroundStyle(.tertiary)
+                                    }
+                                }
                                 if let w = group.fiveHour {
                                     usageBarRow(title: "Current session", resetLabel: w.sessionResetLabel,
                                                 used: Int((w.used * 100).rounded()), limit: 100, progress: w.used,
                                                 detail: resetDetail(w.resetDate))
+                                    if let eta = agy.runOut(for: group) {
+                                        Label("At this pace it runs out at \(hhmm(eta))", systemImage: "gauge.with.needle")
+                                            .font(.system(size: 11)).foregroundStyle(.orange)
+                                    }
                                 }
                                 if let w = group.weekly {
                                     usageBarRow(title: "Weekly", resetLabel: w.weeklyResetLabel,
@@ -422,8 +437,27 @@ struct ContentView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
             }
+
+            // 2 · Sessions: context size and prompt cache (hidden when nothing is open)
+            if !agySessions.sessions.isEmpty {
+                Divider().opacity(0.3).padding(.vertical, 14)
+                agySessionsBlock
+            }
+
+            // 3 · Prewarm
             Divider().opacity(0.3).padding(.vertical, 14)
-            AutowakeDetail(status: autowake.services["antigravity"], caveat: nil)
+            let prewarm = autowake.services["antigravity"]
+            AutowakeDetail(status: prewarm, caveat: nil)
+            if let models = prewarm?.models, !models.isEmpty {
+                Text("Warms with " + models.sorted { $0.key > $1.key }.map { $0.value }.joined(separator: " · "))
+                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
+            }
+
+            // 4 · Model list (one line unless it changed in the last 7 days)
+            if let p = prewarm, p.catalogCount != nil {
+                Divider().opacity(0.3).padding(.vertical, 14)
+                modelListBlock(p)
+            }
         }
         .padding(14)
         .background(Color.primary.opacity(0.04))
@@ -439,6 +473,81 @@ struct ContentView: View {
                 : AnyView(EmptyView())
         )
     }
+
+    /// Who opened the running window: the Mac mini prewarm, or someone by hand.
+    private func openerLabel(_ group: AntigravityGroup) -> String? {
+        guard let reset = group.fiveHour?.resetDate else { return nil }
+        let start = reset.addingTimeInterval(-5 * 3600)
+        let byPrewarm = autowake.services["antigravity"]?.opened(windowStart: start) ?? false
+        return (byPrewarm ? "Opened by prewarm " : "Opened by hand ") + hhmm(start)
+    }
+
+    private var agySessionsBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Sessions").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(agySessions.sessions) { s in
+                        HStack(spacing: 8) {
+                            Text(s.project).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                            Spacer()
+                            if let ctxLabel = s.contextLabel {
+                                Text(ctxLabel)
+                                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                                    .foregroundStyle(s.isLarge ? .orange : .secondary)
+                                    .help(s.isLarge ? "Over 300k tokens per turn: consider /compact or a new session"
+                                                    : "Prompt size of the latest turn")
+                            }
+                            if let hit = s.cacheHit {
+                                Text("\(Int((hit * 100).rounded()))% cached")
+                                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                            }
+                            cacheBadge(s, now: ctx.date)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func cacheBadge(_ s: AgySession, now: Date) -> some View {
+        switch s.state {
+        case .running:
+            Label("Running", systemImage: "circle.fill").labelStyle(.titleAndIcon)
+                .font(.system(size: 10, weight: .medium)).foregroundStyle(.green)
+        case .waiting, .cold:
+            let left = (s.coldAt ?? now).timeIntervalSince(now)
+            if left > 0 {
+                Text(String(format: "warm %d:%02d", Int(left) / 60, Int(left) % 60))
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(left < 60 ? .orange : .green)
+            } else {
+                Text("cold").font(.system(size: 10, weight: .medium)).foregroundStyle(.blue)
+            }
+        }
+    }
+
+    private func modelListBlock(_ p: AutowakeStatus) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Model list").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            let recent = p.catalogChangedAt.map { Date().timeIntervalSince($0) < 7 * 86400 } ?? false
+            if recent, let when = p.catalogChangedAt {
+                Text("Changed \(shortDate(when))").font(.system(size: 12))
+                ForEach(p.catalogRemoved, id: \.self) { Text("− \($0)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.orange) }
+                ForEach(p.catalogAdded, id: \.self) { Text("+ \($0)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.green) }
+            } else {
+                let since = p.catalogChangedAt ?? p.catalogCheckedAt
+                Text("\(p.catalogCount ?? 0) models · " + (p.catalogChangedAt == nil
+                     ? "watching since \(since.map(shortDate) ?? "now")"
+                     : "unchanged since \(since.map(shortDate) ?? "")"))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func hhmm(_ d: Date) -> String { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: d) }
+    private func shortDate(_ d: Date) -> String { let f = DateFormatter(); f.dateFormat = "M/d HH:mm"; return f.string(from: d) }
 
     private func usageBarRow(
         title: String,
@@ -637,7 +746,7 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help("Quit ClaudeUsageMonitor")
+            .help("Quit QuotaWindow")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -700,6 +809,7 @@ struct ContentView: View {
                     CompactRow(summary: s)
                         .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { tab = s.id } }
                 }
+                HabitsCard(habits: habits.providers)
             }
         }
     }
@@ -719,6 +829,7 @@ struct ContentView: View {
                     }
                 }
             }
+            HabitsCard(habits: habits.providers)
         }
     }
 

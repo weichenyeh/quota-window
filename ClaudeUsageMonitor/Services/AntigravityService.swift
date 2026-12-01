@@ -15,6 +15,31 @@ final class AntigravityService: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
 
+    /// Five-hour usage samples per group within the current window, for the pace estimate.
+    private var samples: [String: [(Date, Double)]] = [:]
+
+    /// When the group's five-hour window runs out at the recent pace (last ~45 min),
+    /// or nil if usage isn't rising or it won't run out before the reset.
+    func runOut(for group: AntigravityGroup) -> Date? {
+        guard let w = group.fiveHour, let reset = w.resetDate,
+              let pts = samples[group.name], let first = pts.first, let last = pts.last,
+              last.0.timeIntervalSince(first.0) > 10 * 60, last.1 > first.1 else { return nil }
+        let rate = (last.1 - first.1) / last.0.timeIntervalSince(first.0)   // used per second
+        let eta = last.0.addingTimeInterval((1 - last.1) / rate)
+        return eta < reset ? eta : nil
+    }
+
+    private func record(_ usage: AntigravityUsage) {
+        for g in usage.groups {
+            guard let w = g.fiveHour else { continue }
+            var pts = samples[g.name] ?? []
+            if let lastUsed = pts.last?.1, w.used < lastUsed - 0.01 { pts.removeAll() }   // window reset
+            pts.append((usage.lastUpdated, w.used))
+            pts.removeAll { usage.lastUpdated.timeIntervalSince($0.0) > 45 * 60 }
+            samples[g.name] = pts
+        }
+    }
+
     private let queue = DispatchQueue(label: "AntigravityService")
 
     /// GUI apps don't inherit the shell PATH, so look in the usual install spots.
@@ -68,6 +93,7 @@ final class AntigravityService: ObservableObject {
                 guard let self else { return }
                 self.isLoading = false
                 if let parsed {
+                    self.record(parsed)
                     self.usage = parsed
                     self.errorMessage = nil
                 } else {

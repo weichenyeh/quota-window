@@ -8,8 +8,20 @@ struct AutowakeStatus {
     var lastTime: Date?
     var lastOutcome: String?     // "ok", "disabled", "error"…
     var lastDetail: String?
+    var models: [String: String] = [:]     // group → model used by the last run
+    var catalogCount: Int?
+    var catalogChangedAt: Date?
+    var catalogCheckedAt: Date?
+    var catalogAdded: [String] = []
+    var catalogRemoved: [String] = []
 
     var lastOK: Bool { lastOutcome == "ok" }
+
+    /// Whether a window that started at `start` was opened by this prewarm run.
+    func opened(windowStart start: Date) -> Bool {
+        guard let t = lastTime else { return false }
+        return abs(t.timeIntervalSince(start)) < 15 * 60
+    }
 
     /// Next daily trigger after `now`, or nil when off.
     func nextRun(after now: Date = Date()) -> Date? {
@@ -100,10 +112,22 @@ final class AutowakeService: ObservableObject {
             let times = (s["daily_times"] as? [String]) ?? [(s["daily_time"] as? String)].compactMap { $0 }
             let enabled = (s["enabled"] as? Bool) ?? ((s["loaded"] as? Bool) ?? false)
             let last = (s["last_run"] as? [String: Any]) ?? (s["last_daily"] as? [String: Any])
-            result[name] = AutowakeStatus(enabled: enabled, times: times,
-                                          lastTime: date(last?["time"]),
-                                          lastOutcome: last?["outcome"] as? String,
-                                          lastDetail: last?["detail"] as? String)
+            var status = AutowakeStatus(enabled: enabled, times: times,
+                                        lastTime: date(last?["time"]),
+                                        lastOutcome: last?["outcome"] as? String,
+                                        lastDetail: last?["detail"] as? String)
+            // Models come from whichever run is newer: the daily one or a manual test run.
+            let once = s["last_once"] as? [String: Any]
+            let newest = [last, once].compactMap { $0 }.max { (date($0["time"]) ?? .distantPast) < (date($1["time"]) ?? .distantPast) }
+            status.models = (newest?["models"] as? [String: String]) ?? [:]
+            if let cat = s["catalog"] as? [String: Any] {
+                status.catalogCount = cat["count"] as? Int
+                status.catalogChangedAt = date(cat["changed_at"])
+                status.catalogCheckedAt = date(cat["checked_at"])
+                status.catalogAdded = (cat["added"] as? [String]) ?? []
+                status.catalogRemoved = (cat["removed"] as? [String]) ?? []
+            }
+            result[name] = status
         }
         services = result
     }

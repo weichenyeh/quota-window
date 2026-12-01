@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let updater       = UpdateService.shared
     private let agy           = AntigravityService.shared
     private let autowake      = AutowakeService.shared
+    private let agySessions   = AgySessionService.shared
+    private let habits        = HabitsService.shared
+    private var sessionTimer: Timer?
     private var latestClaude: UsageData?
 
     private var usageHistory: [(date: Date, pct: Double)] = []
@@ -38,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        migrateFromClaudeUsageMonitor()
 
         notifications.requestPermission()
         setupStatusItem()
@@ -47,6 +51,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         runSnapshotIfRequested()
         // Upstream update check disabled: this is a personal fork, and installing
         // the upstream DMG would overwrite it.
+    }
+
+    // MARK: - Settings carried over from the old bundle ID
+
+    /// The app was renamed from ClaudeUsageMonitor (com.yourname.ClaudeUsageMonitor);
+    /// copy the claude.ai login and preferences once so nobody has to sign in again.
+    private func migrateFromClaudeUsageMonitor() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: "migratedFromClaudeUsageMonitor"),
+              let old = UserDefaults(suiteName: "com.yourname.ClaudeUsageMonitor") else { return }
+        for key in ["claudeSessionKey", "claudeOrgId", "refreshInterval", "panelLayout"]
+        where defaults.object(forKey: key) == nil {
+            if let value = old.object(forKey: key) { defaults.set(value, forKey: key) }
+        }
+        defaults.set(true, forKey: "migratedFromClaudeUsageMonitor")
     }
 
     // MARK: - Status bar
@@ -233,6 +252,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .environmentObject(updater)
             .environmentObject(agy)
             .environmentObject(autowake)
+            .environmentObject(agySessions)
+            .environmentObject(habits)
         let hostingController = NSHostingController(rootView: rootView)
         hostingController.view.wantsLayer = true
         hostingController.sizingOptions = [.preferredContentSize]   // grow with the Antigravity card
@@ -252,6 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let agyAge = agy.usage.map { Date().timeIntervalSince($0.lastUpdated) } ?? 999
             if agyAge > 30 { agy.refresh() }
             autowake.refresh()
+            agySessions.refresh()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
@@ -305,6 +327,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         service.initialLoad()
         agy.refresh()
         autowake.refresh()
+        agySessions.refresh()
+        habits.refresh()
+        // Session state is a local file read; keep it fresh enough for the cache countdown.
+        sessionTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            self?.agySessions.refresh()
+        }
         restartTimer()
     }
 
@@ -314,6 +342,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.service.refresh()
             self?.agy.refresh()
             self?.autowake.refresh()
+            self?.habits.refresh()
         }
     }
 
@@ -337,6 +366,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let out = URL(fileURLWithPath: args[i + 1])
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
             guard let self else { return }
+            UserDefaults.standard.set(true, forKey: "snapshotExpandHabits")
+            defer { UserDefaults.standard.removeObject(forKey: "snapshotExpandHabits") }
             let saved = UserDefaults.standard.string(forKey: "panelLayout")
             for layout in PanelLayout.allCases {
                 UserDefaults.standard.set(layout.rawValue, forKey: "panelLayout")
@@ -345,6 +376,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     .environmentObject(self.updater)
                     .environmentObject(self.agy)
                     .environmentObject(self.autowake)
+                    .environmentObject(self.agySessions)
+                    .environmentObject(self.habits)
                     .background(Color(nsColor: .windowBackgroundColor))
                 let renderer = ImageRenderer(content: view)
                 renderer.scale = 2
