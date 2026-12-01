@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let notifications = NotificationService.shared
     private let updater       = UpdateService.shared
     private let agy           = AntigravityService.shared
+    private let autowake      = AutowakeService.shared
     private var latestClaude: UsageData?
 
     private var usageHistory: [(date: Date, pct: Double)] = []
@@ -79,8 +80,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let label = data?.menuBarLabel, !label.isEmpty {
             items.append(.init(icon: "claude", text: isStale ? "⚠ \(label)" : label))
         }
-        if let five = agy.usage?.busiestGroup?.fiveHour {
-            items.append(.init(icon: "antigravity", text: "\(Int((five.used * 100).rounded()))%"))
+        if let g = agy.usage?.busiestGroup, let five = g.fiveHour {
+            var text = "\(Int((five.used * 100).rounded()))%"
+            if let week = g.weekly { text += " | \(Int((week.used * 100).rounded()))%" }
+            items.append(.init(icon: "antigravity", text: text))
         }
         if let img = MenuBarLabel.image(for: items) {
             button.image = img
@@ -155,6 +158,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        // Panel layout (compare versions)
+        let layoutItem = NSMenuItem(title: "Panel Layout", action: nil, keyEquivalent: "")
+        let layoutMenu = NSMenu()
+        for layout in PanelLayout.allCases {
+            let item = NSMenuItem(title: layout.title, action: #selector(setLayout(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = layout.rawValue
+            item.state = PanelLayout.current == layout ? .on : .off
+            layoutMenu.addItem(item)
+        }
+        layoutItem.submenu = layoutMenu
+        menu.addItem(layoutItem)
+
         // Refresh interval submenu
         let intervalItem = NSMenuItem(title: "Refresh Interval", action: nil, keyEquivalent: "")
         let intervalMenu  = NSMenu()
@@ -199,6 +215,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshInterval = interval
     }
 
+    @objc private func setLayout(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String else { return }
+        UserDefaults.standard.set(raw, forKey: "panelLayout")
+    }
+
     @objc private func refreshNow() {
         service.refresh()
         agy.refresh()
@@ -211,6 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .environmentObject(service)
             .environmentObject(updater)
             .environmentObject(agy)
+            .environmentObject(autowake)
         let hostingController = NSHostingController(rootView: rootView)
         hostingController.view.wantsLayer = true
         hostingController.sizingOptions = [.preferredContentSize]   // grow with the Antigravity card
@@ -229,6 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if age > 30 { service.refresh() }
             let agyAge = agy.usage.map { Date().timeIntervalSince($0.lastUpdated) } ?? 999
             if agyAge > 30 { agy.refresh() }
+            autowake.refresh()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
@@ -281,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startApp() {
         service.initialLoad()
         agy.refresh()
+        autowake.refresh()
         restartTimer()
     }
 
@@ -289,6 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshTimer = Timer.scheduledTimer(withTimeInterval: refreshInterval, repeats: true) { [weak self] _ in
             self?.service.refresh()
             self?.agy.refresh()
+            self?.autowake.refresh()
         }
     }
 
@@ -312,19 +337,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let out = URL(fileURLWithPath: args[i + 1])
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
             guard let self else { return }
-            let view = ContentView()
-                .environmentObject(self.service)
-                .environmentObject(self.updater)
-                .environmentObject(self.agy)
-                .background(Color(nsColor: .windowBackgroundColor))
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 2
-            if let img = renderer.nsImage,
-               let tiff = img.tiffRepresentation,
-               let rep = NSBitmapImageRep(data: tiff),
-               let png = rep.representation(using: .png, properties: [:]) {
-                try? png.write(to: out)
+            let saved = UserDefaults.standard.string(forKey: "panelLayout")
+            for layout in PanelLayout.allCases {
+                UserDefaults.standard.set(layout.rawValue, forKey: "panelLayout")
+                let view = ContentView()
+                    .environmentObject(self.service)
+                    .environmentObject(self.updater)
+                    .environmentObject(self.agy)
+                    .environmentObject(self.autowake)
+                    .background(Color(nsColor: .windowBackgroundColor))
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                if let img = renderer.nsImage,
+                   let tiff = img.tiffRepresentation,
+                   let rep = NSBitmapImageRep(data: tiff),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: out.deletingPathExtension().appendingPathExtension("\(layout.rawValue).png"))
+                }
             }
+            UserDefaults.standard.set(saved, forKey: "panelLayout")
             try? (self.statusItem.button?.toolTip ?? "").write(
                 to: out.deletingPathExtension().appendingPathExtension("tooltip.txt"),
                 atomically: true, encoding: .utf8)

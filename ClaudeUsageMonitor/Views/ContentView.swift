@@ -7,6 +7,14 @@ struct ContentView: View {
 
     @EnvironmentObject var agy: AntigravityService
 
+    @EnvironmentObject var autowake: AutowakeService
+
+    @AppStorage("panelLayout") private var layoutRaw = PanelLayout.tabs.rawValue
+    @State private var tab = "overview"
+    @State private var expanded: Set<String> = []
+
+    private var layout: PanelLayout { PanelLayout(rawValue: layoutRaw) ?? .tabs }
+
     private var refreshIntervalLabel: String {
         let interval = UserDefaults.standard.double(forKey: "refreshInterval")
         let secs = interval > 0 ? interval : 120
@@ -96,9 +104,16 @@ struct ContentView: View {
                 if let data = service.usageData, data.isStale {
                     staleBanner
                 }
-                tipsSection
-                barsSection
-                antigravitySection
+                switch layout {
+                case .cards:
+                    tipsSection
+                    barsSection
+                    antigravitySection
+                case .tabs:
+                    tabsLayout
+                case .expand:
+                    expandLayout
+                }
             }
         }
         .padding(16)
@@ -349,6 +364,8 @@ struct ContentView: View {
                     }
                 }
             }
+            Divider().opacity(0.3).padding(.vertical, 14)
+            AutowakeDetail(status: autowake.services["claude"], caveat: nil)
         }
         .padding(14)
         .background(Color.primary.opacity(0.04))
@@ -405,6 +422,8 @@ struct ContentView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
             }
+            Divider().opacity(0.3).padding(.vertical, 14)
+            AutowakeDetail(status: autowake.services["antigravity"], caveat: "Warms Gemini models only; Claude and GPT models are not warmed")
         }
         .padding(14)
         .background(Color.primary.opacity(0.04))
@@ -595,6 +614,7 @@ struct ContentView: View {
             Button {
                 service.refresh()
                 agy.refresh()
+                autowake.refresh(maxAge: 0)
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .rotationEffect(service.isLoading ? .degrees(360) : .zero)
@@ -621,6 +641,85 @@ struct ContentView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+
+    // MARK: - Layouts A and B
+
+    private var summaries: [ProviderSummary] {
+        var list: [ProviderSummary] = []
+        let c = service.usageData
+        list.append(ProviderSummary(
+            id: "claude", name: "Claude",
+            session: c.map { $0.sessionPercentage }, weekly: c.map { $0.weeklyPercentage },
+            resetText: c?.sessionResetLabel, note: nil,
+            autowake: autowake.services["claude"]))
+        let g = agy.usage?.busiestGroup
+        list.append(ProviderSummary(
+            id: "antigravity", name: "Antigravity",
+            session: g?.fiveHour?.used, weekly: g?.weekly?.used,
+            resetText: g?.fiveHour?.sessionResetLabel,
+            note: g.map { $0.name.replacingOccurrences(of: " models", with: "", options: .caseInsensitive)
+                                 .replacingOccurrences(of: " Models", with: "") },
+            autowake: autowake.services["antigravity"]))
+        return list
+    }
+
+    private var tabsLayout: some View {
+        VStack(spacing: 12) {
+            // Drawn in SwiftUI (not NSSegmentedControl) so it matches the cards and renders in snapshots.
+            HStack(spacing: 2) {
+                ForEach([("overview", "Overview", nil), ("claude", "Claude", "claude"),
+                         ("antigravity", "Antigravity", "antigravity")] as [(String, String, String?)],
+                        id: \.0) { key, label, icon in
+                    Button {
+                        withAnimation(.easeOut(duration: 0.15)) { tab = key }
+                    } label: {
+                        HStack(spacing: 4) {
+                            if let icon, let img = ProviderIcon.brand(icon) {
+                                Image(nsImage: img).resizable().frame(width: 11, height: 11)
+                            }
+                            Text(label).font(.system(size: 11, weight: tab == key ? .semibold : .regular))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 6)
+                            .fill(tab == key ? Color.primary.opacity(0.10) : .clear))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(2)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+
+            switch tab {
+            case "claude":      barsSection
+            case "antigravity": antigravitySection
+            default:
+                ForEach(summaries) { s in
+                    CompactRow(summary: s)
+                        .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { tab = s.id } }
+                }
+            }
+        }
+    }
+
+    private var expandLayout: some View {
+        VStack(spacing: 10) {
+            ForEach(summaries) { s in
+                VStack(spacing: 8) {
+                    CompactRow(summary: s, expanded: expanded.contains(s.id))
+                        .onTapGesture {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                if expanded.contains(s.id) { expanded.remove(s.id) } else { expanded.insert(s.id) }
+                            }
+                        }
+                    if expanded.contains(s.id) {
+                        if s.id == "claude" { barsSection } else { antigravitySection }
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Helpers

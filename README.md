@@ -1,5 +1,11 @@
 # ClaudeUsageMonitor · v2.2.1
 
+> **About this fork** — Personal fork of Dan Butuc's Claude Usage Monitor (MIT), extended to show
+> Antigravity quota (read with `agy -p /usage`, which never sends a prompt) and Autowake status from a
+> Mac mini. Provider logos in `ClaudeUsageMonitor/Assets/Providers/` come from
+> [CodexBar](https://github.com/steipete/CodexBar) (MIT). The upstream update check is disabled.
+
+
 A native macOS menu-bar app that tracks your [Claude.ai](https://claude.ai) usage in real time — no API key needed.
 
 <img src="ClaudeUsageMonitor/Assets/AppIcon_128.png" width="128" alt="App Icon" />
