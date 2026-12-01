@@ -8,7 +8,15 @@ struct ProviderHabits {
     var over300k: Double
     var cacheHit: Double
     var cold: Int
-    var hours: [Int]                   // 24 buckets
+    var coldEvents: [ColdRestart]
+}
+
+/// A turn after idling where the prompt cache had expired and the whole context was re-sent.
+struct ColdRestart: Hashable {
+    var at: String
+    var session: String
+    var idleMinutes: Int
+    var tokens: Int
 }
 
 /// Runs the bundled `habits.py` (local logs only) at most once an hour and reads
@@ -59,7 +67,10 @@ final class HabitsService: ObservableObject {
                 over300k: (ctx["over_300k"] as? Double) ?? 0,
                 cacheHit: (p["cache_hit"] as? Double) ?? 0,
                 cold: (p["cold"] as? Int) ?? 0,
-                hours: (p["hours"] as? [Int]) ?? Array(repeating: 0, count: 24))
+                coldEvents: ((p["cold_events"] as? [[String: Any]]) ?? []).map {
+                    ColdRestart(at: ($0["at"] as? String) ?? "", session: ($0["session"] as? String) ?? "",
+                                idleMinutes: ($0["idle_min"] as? Int) ?? 0, tokens: ($0["tokens"] as? Int) ?? 0)
+                })
         }
         providers = result
     }

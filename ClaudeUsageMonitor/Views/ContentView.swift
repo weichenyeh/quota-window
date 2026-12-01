@@ -370,6 +370,8 @@ struct ContentView: View {
             }
             Divider().opacity(0.3).padding(.vertical, 14)
             AutowakeDetail(status: autowake.services["claude"], caveat: nil)
+            Divider().opacity(0.3).padding(.vertical, 14)
+            PatternsBlock(habits: habits.providers["claude"])
         }
         .padding(14)
         .background(Color.primary.opacity(0.04))
@@ -458,6 +460,10 @@ struct ContentView: View {
                 Divider().opacity(0.3).padding(.vertical, 14)
                 modelListBlock(p)
             }
+
+            // 5 · Patterns over the last week
+            Divider().opacity(0.3).padding(.vertical, 14)
+            PatternsBlock(habits: habits.providers["antigravity"])
         }
         .padding(14)
         .background(Color.primary.opacity(0.04))
@@ -809,7 +815,6 @@ struct ContentView: View {
                     CompactRow(summary: s)
                         .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { tab = s.id } }
                 }
-                HabitsCard(habits: habits.providers)
             }
         }
     }
@@ -829,7 +834,6 @@ struct ContentView: View {
                     }
                 }
             }
-            HabitsCard(habits: habits.providers)
         }
     }
 

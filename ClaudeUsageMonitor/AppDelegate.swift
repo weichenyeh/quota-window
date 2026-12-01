@@ -366,8 +366,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let out = URL(fileURLWithPath: args[i + 1])
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
             guard let self else { return }
-            UserDefaults.standard.set(true, forKey: "snapshotExpandHabits")
-            defer { UserDefaults.standard.removeObject(forKey: "snapshotExpandHabits") }
             let saved = UserDefaults.standard.string(forKey: "panelLayout")
             for layout in PanelLayout.allCases {
                 UserDefaults.standard.set(layout.rawValue, forKey: "panelLayout")

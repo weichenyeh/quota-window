@@ -13,8 +13,9 @@ Per provider:
   context     prompt tokens per turn (input + cache read + cache write): median, p90,
               share of turns over 300k
   cache_hit   cache-read share of all prompt tokens
-  cold        turns after > 5 min idle where < 10% of a > 20k prompt came from cache
-  hours       turns per local hour of day
+  cold        turns after > 5 min idle where < 10% of a > 20k prompt came from cache:
+              the cache expired while idle, so the whole context was sent again at full
+              price. Each one is listed (when, which session, idle minutes, tokens re-read).
 """
 import collections
 import datetime as dt
@@ -36,6 +37,7 @@ def claude_turns(since):
     for f in glob.glob(os.path.expanduser("~/.claude/projects/*/*.jsonl")):
         if os.path.getmtime(f) < since.timestamp():
             continue
+        project = os.path.basename(os.path.dirname(f)).rsplit("-", 1)[-1] or "?"
         seen = set()
         with open(f, errors="ignore") as fh:
             for line in fh:
@@ -54,11 +56,19 @@ def claude_turns(since):
                 seen.add(m.get("id"))
                 t = ts(d["timestamp"])
                 if t >= since:
-                    yield (d.get("sessionId"), t, u.get("input_tokens", 0),
+                    yield ((project, d.get("sessionId")), t, u.get("input_tokens", 0),
                            u.get("cache_read_input_tokens", 0), u.get("cache_creation_input_tokens", 0))
 
 
 def agy_turns(since):
+    # project names come from the agy-cache hook's state file when the session is still listed
+    agy_projects = {}
+    try:
+        with open("/tmp/agy-cache-state.json") as fh:
+            for cid, e in json.load(fh).get("sessions", {}).items():
+                agy_projects[cid] = e.get("project") or cid[:8]
+    except (OSError, ValueError):
+        pass
     pattern = "~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl"
     for f in glob.glob(os.path.expanduser(pattern)):
         if os.path.getmtime(f) < since.timestamp():
@@ -76,7 +86,8 @@ def agy_turns(since):
                     continue
                 t = ts(d["created_at"])
                 if t >= since:
-                    yield (sid, t, int(d.get("input_tokens") or 0), int(d.get("cache_read_tokens") or 0), 0)
+                    yield ((agy_projects.get(sid, sid[:8]), sid), t,
+                           int(d.get("input_tokens") or 0), int(d.get("cache_read_tokens") or 0), 0)
 
 
 def hhmm(minutes):
@@ -92,13 +103,17 @@ def summarize(turns, tz):
     total = sum(sizes) or 1
     read = sum(x[3] for x in turns)
 
-    last, cold = {}, 0
-    for sid, t, inp, rd, wr in turns:
+    last, cold = {}, []
+    for (label, sid), t, inp, rd, wr in turns:
         prev = last.get(sid)
         last[sid] = t
         prompt = inp + rd + wr
         if prev and (t - prev).total_seconds() > 300 and prompt > 20000 and rd < 0.1 * prompt:
-            cold += 1
+            local = t.astimezone(tz)
+            cold.append({"at": "%d/%d %s" % (local.month, local.day, local.strftime("%H:%M")),
+                         "session": label,
+                         "idle_min": int((t - prev).total_seconds() // 60),
+                         "tokens": inp + wr})
 
     first = {}
     for _, t, *_ in turns:
@@ -117,20 +132,16 @@ def summarize(turns, tz):
         s = med - 4 * 60
         suggest[kind] = hhmm(s - s % 30)
 
-    hours = [0] * 24
-    for _, t, *_ in turns:
-        hours[t.astimezone(tz).hour] += 1
-
     return {
         "turns": len(turns),
-        "sessions": len({x[0] for x in turns}),
+        "sessions": len({x[0][1] for x in turns}),
         "first_use": first_use,
         "suggest": suggest,
         "context": {"median": sizes[len(sizes) // 2], "p90": sizes[int(0.9 * (len(sizes) - 1))],
                     "over_300k": round(sum(1 for s in sizes if s > 300_000) / len(sizes), 3)},
         "cache_hit": round(read / total, 3),
-        "cold": cold,
-        "hours": hours,
+        "cold": len(cold),
+        "cold_events": cold[-5:],
     }
 
 
