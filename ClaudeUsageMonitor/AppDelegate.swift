@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let service       = ClaudeAPIService.shared
     private let notifications = NotificationService.shared
     private let updater       = UpdateService.shared
+    private let agy           = AntigravityService.shared
+    private var latestClaude: UsageData?
 
     private var usageHistory: [(date: Date, pct: Double)] = []
 
@@ -41,7 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupPopover()
         observeService()
         startApp()
-        scheduleUpdateChecks()
+        runSnapshotIfRequested()
+        // Upstream update check disabled: this is a personal fork, and installing
+        // the upstream DMG would overwrite it.
     }
 
     // MARK: - Status bar
@@ -65,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateIcon(data: UsageData?) {
+        latestClaude = data
         guard let button = statusItem.button else { return }
 
         let isStale = data?.isStale ?? false
@@ -75,11 +80,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image = img
         }
 
+        var parts: [String] = []
         if let label = data?.menuBarLabel, !label.isEmpty {
-            button.title = isStale ? " ⚠ \(label)" : " \(label)"
-        } else {
-            button.title = ""
+            parts.append(isStale ? "⚠ \(label)" : label)
         }
+        if let five = agy.usage?.busiestGroup?.fiveHour {
+            parts.append("A \(Int((five.used * 100).rounded()))%")
+        }
+        button.title = parts.isEmpty ? "" : " " + parts.joined(separator: " · ")
 
         if let data = data {
             let staleNote = isStale ? " · stale" : ""
@@ -176,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func refreshNow() {
         service.refresh()
+        agy.refresh()
     }
 
     // MARK: - Popover
@@ -184,11 +193,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let rootView = ContentView()
             .environmentObject(service)
             .environmentObject(updater)
+            .environmentObject(agy)
         let hostingController = NSHostingController(rootView: rootView)
         hostingController.view.wantsLayer = true
+        hostingController.sizingOptions = [.preferredContentSize]   // grow with the Antigravity card
 
         popover = NSPopover()
-        popover.contentSize           = NSSize(width: 320, height: 380)
         popover.behavior              = .transient
         popover.animates              = true
         popover.contentViewController = hostingController
@@ -200,6 +210,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if let button = statusItem.button {
             let age = service.usageData.map { Date().timeIntervalSince($0.lastUpdated) } ?? 999
             if age > 30 { service.refresh() }
+            let agyAge = agy.usage.map { Date().timeIntervalSince($0.lastUpdated) } ?? 999
+            if agyAge > 30 { agy.refresh() }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
@@ -232,6 +244,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
+        agy.$usage
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                DispatchQueue.main.async { self.updateIcon(data: self.latestClaude) }
+            }
+            .store(in: &cancellables)
+
         service.$needsLogin
             .receive(on: DispatchQueue.main)
             .filter { $0 }
@@ -243,6 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startApp() {
         service.initialLoad()
+        agy.refresh()
         restartTimer()
     }
 
@@ -250,6 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: refreshInterval, repeats: true) { [weak self] _ in
             self?.service.refresh()
+            self?.agy.refresh()
         }
     }
 
@@ -259,6 +281,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updater.checkForUpdates()
         updateCheckTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
             self?.updater.checkForUpdates()
+        }
+    }
+
+    // MARK: - Snapshot harness (verification only)
+
+    /// `ClaudeUsageMonitor --snapshot <png>`: waits for data, renders the popover
+    /// content and the menu bar title to files, then quits. Lets changes be checked
+    /// without clicking the menu bar.
+    private func runSnapshotIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count else { return }
+        let out = URL(fileURLWithPath: args[i + 1])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self else { return }
+            let view = ContentView()
+                .environmentObject(self.service)
+                .environmentObject(self.updater)
+                .environmentObject(self.agy)
+                .background(Color(nsColor: .windowBackgroundColor))
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            if let img = renderer.nsImage,
+               let tiff = img.tiffRepresentation,
+               let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: out)
+            }
+            let title = self.statusItem.button?.title ?? ""
+            try? title.write(to: out.deletingPathExtension().appendingPathExtension("title.txt"),
+                             atomically: true, encoding: .utf8)
+            NSApp.terminate(nil)
         }
     }
 

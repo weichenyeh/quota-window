@@ -5,6 +5,8 @@ struct ContentView: View {
 
     @EnvironmentObject var updater: UpdateService
 
+    @EnvironmentObject var agy: AntigravityService
+
     private var refreshIntervalLabel: String {
         let interval = UserDefaults.standard.double(forKey: "refreshInterval")
         let secs = interval > 0 ? interval : 120
@@ -45,7 +47,7 @@ struct ContentView: View {
                     .frame(width: 20, height: 20)
             }
 
-            Text("Claude Usage")
+            Text("AI Usage")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.primary)
 
@@ -96,6 +98,7 @@ struct ContentView: View {
                 }
                 tipsSection
                 barsSection
+                antigravitySection
             }
         }
         .padding(16)
@@ -261,7 +264,7 @@ struct ContentView: View {
 
     private var barsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Plan usage limits")
+            Text("Claude")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.primary)
                 .padding(.bottom, 14)
@@ -353,6 +356,63 @@ struct ContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
             service.isLoading
+                ? AnyView(
+                    ProgressView()
+                        .scaleEffect(0.6)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(8)
+                  )
+                : AnyView(EmptyView())
+        )
+    }
+
+    // MARK: - Antigravity section (same card and rows as Claude)
+
+    private var antigravitySection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Antigravity")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.primary)
+                .padding(.bottom, 14)
+
+            if let usage = agy.usage {
+                TimelineView(.periodic(from: .now, by: 60)) { _ in
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(usage.groups.enumerated()), id: \.offset) { index, group in
+                            if index > 0 {
+                                Divider().opacity(0.3).padding(.vertical, 14)
+                            }
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(group.name)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                if let w = group.fiveHour {
+                                    usageBarRow(title: "Current session", resetLabel: w.sessionResetLabel,
+                                                used: Int((w.used * 100).rounded()), limit: 100, progress: w.used)
+                                }
+                                if let w = group.weekly {
+                                    usageBarRow(title: "Weekly", resetLabel: w.weeklyResetLabel,
+                                                used: Int((w.used * 100).rounded()), limit: 100, progress: w.used)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if let msg = agy.errorMessage {
+                Text(msg)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Loading…")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(14)
+        .background(Color.primary.opacity(0.04))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            agy.isLoading
                 ? AnyView(
                     ProgressView()
                         .scaleEffect(0.6)
@@ -534,6 +594,7 @@ struct ContentView: View {
 
             Button {
                 service.refresh()
+                agy.refresh()
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .rotationEffect(service.isLoading ? .degrees(360) : .zero)
