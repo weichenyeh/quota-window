@@ -107,28 +107,127 @@ struct CompactRow: View {
     }
 }
 
-/// Autowake block shown inside a service's full card.
-struct AutowakeDetail: View {
-    let status: AutowakeStatus?
-    var caveat: String? = nil
+/// Prewarm block inside a service's card: switch, weekday/weekend times, apply,
+/// use the suggested times, prewarm now. Every action runs `prewarm` on the Mac mini.
+struct PrewarmControl: View {
+    @EnvironmentObject var autowake: AutowakeService
+    let service: String
+    let suggestion: [String: String]?
+    @State private var draftWeekday: String?
+    @State private var draftWeekend: String?
+
+    private var status: AutowakeStatus? { autowake.services[service] }
+    private var busy: Bool { autowake.busy.contains(service) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Prewarm").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-            if let s = status {
-                Text(s.enabled ? "\(s.nextLabel) · daily \(s.times.joined(separator: ", "))" : "Off · schedule \(s.times.joined(separator: ", ")) kept")
-                    .font(.system(size: 12))
-                if let last = s.lastLabel {
-                    Text(last).font(.system(size: 11)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("Prewarm").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                Spacer()
+                if busy { ProgressView().scaleEffect(0.5).frame(width: 14, height: 14) }
+                if let s = status {
+                    PillSwitch(on: s.enabled) { autowake.perform(service, [s.enabled ? "off" : "on"]) }
+                        .disabled(busy)
                 }
-                if let caveat {
-                    Text(caveat).font(.system(size: 11)).foregroundStyle(.orange)
+            }
+            if let s = status {
+                timeRow("Weekdays", value: draftWeekday ?? s.weekday) { draftWeekday = shift(draftWeekday ?? s.weekday, by: $0) }
+                timeRow("Weekends", value: draftWeekend ?? s.weekend) { draftWeekend = shift(draftWeekend ?? s.weekend, by: $0) }
+
+                let wd = draftWeekday ?? s.weekday, we = draftWeekend ?? s.weekend
+                if (draftWeekday != nil && draftWeekday != s.weekday) || (draftWeekend != nil && draftWeekend != s.weekend) {
+                    HStack(spacing: 8) {
+                        Spacer()
+                        smallButton("Cancel") { draftWeekday = nil; draftWeekend = nil }
+                        smallButton("Apply", prominent: true) {
+                            autowake.perform(service, ["set", wd ?? "06:00", we ?? "06:00"])
+                            draftWeekday = nil; draftWeekend = nil
+                        }
+                    }
+                } else if let sw = suggestion?["weekday"], let se = suggestion?["weekend"],
+                          sw != s.weekday || se != s.weekend {
+                    HStack {
+                        Spacer()
+                        smallButton("Use suggested \(sw) / \(se)") { draftWeekday = sw; draftWeekend = se }
+                            .help("From Patterns · 7 days: four hours before your usual first use")
+                    }
+                }
+
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.enabled ? s.nextLabel : "Off — runs on schedule but sends nothing")
+                            .font(.system(size: 11))
+                        if let last = s.lastLabel {
+                            Text(last).font(.system(size: 11)).foregroundStyle(s.lastOK || s.lastOutcome == "disabled" ? Color.secondary : Color.orange)
+                        }
+                    }
+                    Spacer()
+                    smallButton("Prewarm now") { autowake.perform(service, ["now"]) }
+                        .disabled(busy)
+                        .help("Send one request now, even when switched off")
+                }
+                if let err = autowake.lastError, err.contains(service) {
+                    Text(err).font(.system(size: 10)).foregroundStyle(.orange)
                 }
             } else {
                 Text("No status from Mac mini yet").font(.system(size: 11)).foregroundStyle(.tertiary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func timeRow(_ label: String, value: String?, step: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 6) {
+            Text(label).font(.system(size: 11)).foregroundStyle(.tertiary).frame(width: 66, alignment: .leading)
+            stepButton("minus") { step(-30) }
+            Text(value ?? "--:--").font(.system(size: 12, weight: .medium, design: .monospaced)).frame(width: 44)
+            stepButton("plus") { step(30) }
+            Spacer()
+        }
+    }
+
+    private func stepButton(_ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 9, weight: .bold))
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(Color.primary.opacity(0.08)))
+        }
+        .buttonStyle(.plain).disabled(busy)
+    }
+
+    private func smallButton(_ title: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 11, weight: .medium))
+                .padding(.horizontal, 9).padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 6)
+                    .fill(prominent ? Color.accentColor.opacity(0.85) : Color.primary.opacity(0.08)))
+                .foregroundStyle(prominent ? Color.white : Color.primary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Moves "HH:mm" by `minutes`, wrapping around midnight.
+    private func shift(_ value: String?, by minutes: Int) -> String {
+        let p = (value ?? "06:00").split(separator: ":").compactMap { Int($0) }
+        let total = ((p.first ?? 6) * 60 + (p.last ?? 0) + minutes + 1440) % 1440
+        return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+}
+
+/// A switch drawn in SwiftUI (renders in snapshots, unlike NSSwitch).
+struct PillSwitch: View {
+    let on: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            ZStack(alignment: on ? .trailing : .leading) {
+                Capsule().fill(on ? Color.green : Color.primary.opacity(0.18)).frame(width: 30, height: 17)
+                Circle().fill(.white).frame(width: 13, height: 13).padding(2)
+                    .shadow(color: .black.opacity(0.15), radius: 1, y: 0.5)
+            }
+        }
+        .buttonStyle(.plain)
+        .help(on ? "Prewarm on — click to switch off" : "Prewarm off — click to switch on")
     }
 }
 

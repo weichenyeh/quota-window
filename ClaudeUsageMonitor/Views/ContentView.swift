@@ -369,7 +369,7 @@ struct ContentView: View {
                 }
             }
             Divider().opacity(0.3).padding(.vertical, 14)
-            AutowakeDetail(status: autowake.services["claude"], caveat: nil)
+            PrewarmControl(service: "claude", suggestion: habits.providers["claude"]?.suggest)
             Divider().opacity(0.3).padding(.vertical, 14)
             PatternsBlock(habits: habits.providers["claude"])
         }
@@ -449,7 +449,7 @@ struct ContentView: View {
             // 3 · Prewarm
             Divider().opacity(0.3).padding(.vertical, 14)
             let prewarm = autowake.services["antigravity"]
-            AutowakeDetail(status: prewarm, caveat: nil)
+            PrewarmControl(service: "antigravity", suggestion: habits.providers["antigravity"]?.suggest)
             if let models = prewarm?.models, !models.isEmpty {
                 Text("Warms with " + models.sorted { $0.key > $1.key }.map { $0.value }.joined(separator: " · "))
                     .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
