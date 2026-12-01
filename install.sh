@@ -3,8 +3,8 @@
 #
 #   ./install.sh server   the always-on machine (Mac mini): schedules and sends the
 #                         prewarm requests, checks sign-in state, keeps the status
-#   ./install.sh app      the machine you work on (MacBook): menu bar app + `autowake`
-#                         remote, both talking to the server over SSH
+#   ./install.sh app      the machine you work on (MacBook): menu bar app + `prewarm`
+#                         remote (same name and actions as on the server), over SSH
 #
 # The same repo checkout serves both roles. The server host the app talks to is
 # $QW_SERVER (default: mac-mini, an ~/.ssh/config alias).
@@ -85,8 +85,9 @@ tell application "System Events"
 end tell
 OSA
 
-echo "▸ autowake 遙控器 → $BIN/autowake"
-ln -sf "$REPO/cli/autowake.py" "$BIN/autowake"
+echo "▸ prewarm 遙控器 → $BIN/prewarm"
+rm -f "$BIN/autowake"
+ln -sf "$REPO/cli/prewarm.py" "$BIN/prewarm"
 
 echo app > "$STATE/role"
 open -g /Applications/QuotaWindow.app

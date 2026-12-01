@@ -10,7 +10,7 @@ on a schedule so the reset lands where your working hours need it.
 | Role | Machine | What it does | Install |
 |---|---|---|---|
 | **server** | the always-on Mac (here a headless Mac mini) | schedules and sends the prewarm requests (weekday and weekend times), checks sign-in inside the login session, keeps the status | `./install.sh server` |
-| **app** | the Mac you work on | menu bar app with per-service quota, sessions and prompt cache, prewarm controls, 7-day patterns; `autowake` remote | `./install.sh app` |
+| **app** | the Mac you work on | menu bar app with per-service quota, sessions and prompt cache, prewarm controls, 7-day patterns; `prewarm` remote with the same actions as the server | `./install.sh app` |
 
 The app never sends a model request. It reads quota with read-only calls
 (claude.ai usage API, `agy -p /usage`) and asks the server over SSH
@@ -20,7 +20,7 @@ sends anything.
 ```
 app/      menu bar app (Swift, builds with Xcode Command Line Tools: app/scripts/build.sh)
 server/   prewarm.py · claude/ (bash runner) · antigravity/ · codex/
-cli/      autowake — the remote you type in a terminal on the app machine
+cli/      prewarm — the remote you type in a terminal on the app machine
 ```
 
 ## What the server needs, and why

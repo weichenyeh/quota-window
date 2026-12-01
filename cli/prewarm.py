@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Autowake 統一命令列入口（管理 Mac mini 上的 Claude、Codex、Antigravity 定時喚醒）。
 
-統一語法：autowake [服務] [動作] [參數]
+用法：prewarm [服務] [動作] [參數]（MacBook 上的遠端，Mac mini 上同名指令是 server 本身）
   無參數 / status            一次讀取三個服務的 status --json 並顯示總覽與指令速查
   <claude|codex|agy>         查看單一服務完整詳情（同 <服務> status）
   <claude|codex|agy> time [HH:MM]
@@ -146,17 +146,19 @@ def fetch_all_json():
 
 
 def print_cheatsheet():
-    print("常用指令（統一語法：autowake <服務> <動作>；服務 = claude | codex | agy）")
-    print("  看狀態   autowake                        三服務總覽（本頁）")
-    print("           autowake <服務>                 看單一服務詳情與 log 位置")
-    print("  調每日   autowake <服務> time [HH:MM]    查看或修改每日排程時間")
-    print("           autowake claude on | off        暫停／恢復 Claude 請求（off 仍送 Kuma）")
-    print("  單次驗證 autowake <codex|agy> once HH:MM 今天預約多跑一次（不改每日、不送 Kuma）")
-    print("           autowake codex quota            查 Codex 五小時額度與重置時間")
+    print("常用指令（prewarm <服務> <動作>；服務 = claude | agy | codex）")
+    print("  看狀態   prewarm                         三家總覽（本頁）")
+    print("           prewarm <服務>                  單一服務詳情與 log 位置")
+    print("  排程     prewarm <claude|agy> time [平日HH:MM [週末HH:MM]]  查看或修改平日／週末時間")
+    print("           prewarm <claude|agy> on | off   開或關（關閉時排程照跑、不送、照樣回報 Kuma）")
+    print("           prewarm <claude|agy> now        立刻預熱一次（關閉時也會送）")
+    print("           prewarm codex time [HH:MM]      Codex 的每日時間")
+    print("  單次驗證 prewarm <codex|agy> once HH:MM  今天預約多跑一次（不改排程、不送 Kuma）")
+    print("           prewarm codex quota             查 Codex 五小時額度與重置時間")
 
 
 def print_help():
-    print("用法：autowake [服務] [動作] [參數]")
+    print("用法：prewarm [服務] [動作] [參數]")
     print("")
     print_cheatsheet()
     print("")
@@ -171,7 +173,7 @@ def print_help():
 def show_overview(as_json=False):
     results, err = fetch_all_json()
     if err:
-        print("autowake: " + err, file=sys.stderr)
+        print("prewarm: " + err, file=sys.stderr)
         return 1
     if as_json:
         print(json.dumps(results, ensure_ascii=False, indent=2))
@@ -270,14 +272,14 @@ def dispatch_prewarm(svc, action, extra):
     target = "claude" if svc == "claude" else "antigravity"
     if action in ("on", "off", "now"):
         if extra:
-            print(f"autowake {svc}: {action} 不接受額外參數", file=sys.stderr)
+            print(f"prewarm {svc}: {action} 不接受額外參數", file=sys.stderr)
             return 2
         return run_remote(f"{PREWARM} {action} {target}").returncode
     # time
     if not extra:
         return run_remote(f"{PREWARM} status {target}").returncode
     if len(extra) > 2 or not all(HHMM_RE.match(t) for t in extra):
-        print(f"autowake {svc}: 用法 time HH:MM（平日與週末相同）或 time 平日HH:MM 週末HH:MM", file=sys.stderr)
+        print(f"prewarm {svc}: 用法 time HH:MM（平日與週末相同）或 time 平日HH:MM 週末HH:MM", file=sys.stderr)
         return 2
     weekday, weekend = extra[0], extra[-1]
     return run_remote(f"{PREWARM} set {target} {weekday} {weekend}").returncode
@@ -292,36 +294,19 @@ def dispatch_service(svc, rest):
 
     if svc == "claude":
         if action in ("-h", "--help", "help"):
-            print("用法：autowake claude <status | time [HH:MM[,HH:MM]] | on | off>")
+            print("用法：prewarm claude <status | time [平日HH:MM [週末HH:MM]] | on | off | now>")
             return 0
         if action == "status":
             if extra == ["--json"]:
                 return run_remote("cd ~/Developer/claude-autowake && ./status.sh --json").returncode
             if extra:
-                print("autowake claude: status 不接受額外參數", file=sys.stderr)
+                print("prewarm claude: status 不接受額外參數", file=sys.stderr)
                 return 2
             return run_remote("cd ~/Developer/claude-autowake && ./status.sh").returncode
-        if action == "time":
-            if len(extra) > 1:
-                print("autowake claude: 參數太多", file=sys.stderr)
-                return 2
-            if extra:
-                if not CLAUDE_TIMES_RE.match(extra[0]):
-                    print("autowake claude: 時間須為 HH:MM（可用逗號分隔多個，例如 06:00,13:30）", file=sys.stderr)
-                    return 2
-                cmd = f'cd ~/Developer/claude-autowake && ./schedule.sh "{extra[0]}"'
-            else:
-                cmd = "cd ~/Developer/claude-autowake && ./schedule.sh"
-            return run_remote(cmd).returncode
-        if action in ("on", "off"):
-            if extra:
-                print(f"autowake claude: {action} 不接受額外參數", file=sys.stderr)
-                return 2
-            return run_remote(f"cd ~/Developer/claude-autowake && ./toggle.sh {action}").returncode
         if action == "once":
-            print("autowake claude: 不支援 once；單次測試請在 Mac mini 執行 launchctl kickstart -p gui/$(id -u)/com.autowake.ping", file=sys.stderr)
+            print("prewarm claude: 不支援 once；單次測試請在 Mac mini 執行 launchctl kickstart -p gui/$(id -u)/com.autowake.ping", file=sys.stderr)
             return 2
-        print(f"autowake claude: 不認得的動作 '{action}'（支援：status | time | on | off）", file=sys.stderr)
+        print(f"prewarm claude: 不認得的動作 '{action}'（支援：status | time | on | off | now）", file=sys.stderr)
         return 2
 
     # codex / agy
@@ -330,47 +315,44 @@ def dispatch_service(svc, rest):
     allowed = ("status", "time", "once", "quota") if svc == "codex" else ("status", "time", "once", "ping")
 
     if action in ("-h", "--help", "help"):
-        print(f"用法：autowake {svc} <{' | '.join(allowed)}>")
+        print(f"用法：prewarm {svc} <{' | '.join(allowed)}>")
         return 0
-    if action in ("on", "off"):
-        print(f"autowake {svc}: 目前不支援 on/off（只有 claude 有開關；若要停用請於 Mac mini 卸載排程）", file=sys.stderr)
-        return 2
     if action not in allowed:
-        print(f"autowake {svc}: 不認得的動作 '{action}'（支援：{' | '.join(allowed)}）", file=sys.stderr)
+        print(f"prewarm {svc}: 不認得的動作 '{action}'（支援：{' | '.join(allowed)}）", file=sys.stderr)
         return 2
 
     if action == "status":
         if extra == ["--json"]:
             return run_remote(f"/usr/bin/python3 ~/{script} status --json").returncode
         if extra:
-            print(f"autowake {svc}: status 不接受額外參數", file=sys.stderr)
+            print(f"prewarm {svc}: status 不接受額外參數", file=sys.stderr)
             return 2
         rc = run_remote(f"/usr/bin/python3 ~/{script} status").returncode
         if rc == 0:
             print("")
-            print(f"常用：autowake {svc} time HH:MM｜autowake {svc} once HH:MM" +
-                  ("｜autowake codex quota" if svc == "codex" else ""))
+            print(f"常用：prewarm {svc} time HH:MM｜prewarm {svc} once HH:MM" +
+                  ("｜prewarm codex quota" if svc == "codex" else ""))
         return rc
 
     if action == "time":
         if len(extra) > 1:
-            print(f"autowake {svc}: 參數太多", file=sys.stderr)
+            print(f"prewarm {svc}: 參數太多", file=sys.stderr)
             return 2
         if extra and not TIME_RE.match(extra[0]):
-            print(f"autowake {svc}: 時間須為 24 小時制 HH:MM，例如 06:00", file=sys.stderr)
+            print(f"prewarm {svc}: 時間須為 24 小時制 HH:MM，例如 06:00", file=sys.stderr)
             return 2
         arg = f" {extra[0]}" if extra else ""
         return run_remote(f"/usr/bin/python3 ~/{script} time{arg}").returncode
 
     if action == "once":
         if len(extra) != 1 or not TIME_RE.match(extra[0]):
-            print(f"autowake {svc}: once 需要一個 24 小時制時間 HH:MM，例如 autowake {svc} once 14:10", file=sys.stderr)
+            print(f"prewarm {svc}: once 需要一個 24 小時制時間 HH:MM，例如 prewarm {svc} once 14:10", file=sys.stderr)
             return 2
         return run_remote(f"/usr/bin/python3 ~/{script} once {extra[0]}").returncode
 
     if action == "quota":
         if extra and extra != ["--json"]:
-            print("autowake codex: quota 不接受額外參數", file=sys.stderr)
+            print("prewarm codex: quota 不接受額外參數", file=sys.stderr)
             return 2
         proc = run_remote(f"/usr/bin/python3 ~/{script} quota", capture=True)
         if proc.returncode != 0:
@@ -385,7 +367,7 @@ def dispatch_service(svc, rest):
 
     if action == "ping":
         if extra:
-            print("autowake agy: ping 不接受額外參數", file=sys.stderr)
+            print("prewarm agy: ping 不接受額外參數", file=sys.stderr)
             return 2
         return run_remote(f"/usr/bin/python3 ~/{script} ping").returncode
 
@@ -406,16 +388,16 @@ def main(argv):
             return show_overview(as_json=True)
         if len(argv) == 1:
             return show_overview(as_json=False)
-        print("autowake: 查看單一服務請用 autowake <claude|codex|agy> status", file=sys.stderr)
+        print("prewarm: 查看單一服務請用 prewarm <claude|codex|agy> status", file=sys.stderr)
         return 2
     if first in SERVICES:
         return dispatch_service(first, argv[1:])
     if first in ("time", "on", "off", "once", "quota", "ping"):
-        example = f"autowake claude {first}" if first in ("time", "on", "off") else f"autowake agy {first}"
-        print(f"autowake: 請先指定服務（claude | codex | agy），例如：{example}", file=sys.stderr)
-        print("執行 `autowake --help` 看完整指令。", file=sys.stderr)
+        example = f"prewarm claude {first}" if first in ("time", "on", "off") else f"prewarm agy {first}"
+        print(f"prewarm: 請先指定服務（claude | codex | agy），例如：{example}", file=sys.stderr)
+        print("執行 `prewarm --help` 看完整指令。", file=sys.stderr)
         return 2
-    print(f"autowake: 不認得的指令 '{first}'（執行 `autowake --help` 看用法）", file=sys.stderr)
+    print(f"prewarm: 不認得的指令 '{first}'（執行 `prewarm --help` 看用法）", file=sys.stderr)
     return 2
 
 
