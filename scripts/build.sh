@@ -131,6 +131,12 @@ if [ -f "$SOURCE_DIR/Assets/MenuBarIcon.png" ]; then
   echo "✔ Menu bar icon copied"
 fi
 
+# Provider logos (from CodexBar, MIT): monochrome for the menu bar, brand colour for cards
+if [ -d "$SOURCE_DIR/Assets/Providers" ]; then
+  cp "$SOURCE_DIR/Assets/Providers/"* "$APP_BUNDLE/Contents/Resources/"
+  echo "✔ Provider icons copied"
+fi
+
 # ── Ad-hoc code sign ─────────────────────────────────────────────────────────
 codesign --force --deep --sign - "$APP_BUNDLE"
 echo "✔ Signed (ad-hoc)"

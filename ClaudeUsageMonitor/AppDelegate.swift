@@ -74,27 +74,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let isStale = data?.isStale ?? false
 
-        if let path = Bundle.main.path(forResource: "MenuBarIcon", ofType: "png"),
-           let img = NSImage(contentsOfFile: path) {
+        // Each number sits next to its provider's logo.
+        var items: [MenuBarLabel.Item] = []
+        if let label = data?.menuBarLabel, !label.isEmpty {
+            items.append(.init(icon: "claude", text: isStale ? "⚠ \(label)" : label))
+        }
+        if let five = agy.usage?.busiestGroup?.fiveHour {
+            items.append(.init(icon: "antigravity", text: "\(Int((five.used * 100).rounded()))%"))
+        }
+        if let img = MenuBarLabel.image(for: items) {
+            button.image = img
+        } else if let path = Bundle.main.path(forResource: "MenuBarIcon", ofType: "png"),
+                  let img = NSImage(contentsOfFile: path) {
             img.size = NSSize(width: 16, height: 16)
             button.image = img
         }
+        button.title = ""
+        button.toolTip = menuBarTooltip(claude: data)
+    }
 
-        var parts: [String] = []
-        if let label = data?.menuBarLabel, !label.isEmpty {
-            parts.append(isStale ? "⚠ \(label)" : label)
+    /// Hover text: what each number in the menu bar means, in full.
+    private func menuBarTooltip(claude data: UsageData?) -> String {
+        var lines: [String] = []
+        if let d = data {
+            var line = "Claude — session \(Int(d.sessionPercentage * 100))%"
+            if let r = d.sessionResetLabel { line += " (\(r.lowercased()))" }
+            line += " · weekly \(Int(d.weeklyPercentage * 100))%"
+            lines.append(line)
         }
-        if let five = agy.usage?.busiestGroup?.fiveHour {
-            parts.append("A \(Int((five.used * 100).rounded()))%")
+        if let u = agy.usage {
+            for g in u.groups {
+                var line = "Antigravity \(g.name) — session \(Int(((g.fiveHour?.used ?? 0) * 100).rounded()))%"
+                if let r = g.fiveHour?.sessionResetLabel { line += " (\(r.lowercased()))" }
+                line += " · weekly \(Int(((g.weekly?.used ?? 0) * 100).rounded()))%"
+                lines.append(line)
+            }
         }
-        button.title = parts.isEmpty ? "" : " " + parts.joined(separator: " · ")
-
-        if let data = data {
-            let staleNote = isStale ? " · stale" : ""
-            button.toolTip = "Claude Usage Monitor · Updated \(data.lastUpdatedFormatted)\(staleNote)"
-        } else {
-            button.toolTip = "Claude Usage Monitor"
-        }
+        if let d = data { lines.append("Updated \(d.lastUpdatedFormatted)\(d.isStale ? " · stale" : "")") }
+        return lines.isEmpty ? "AI Usage" : lines.joined(separator: "\n")
     }
 
     // MARK: - Right-click context menu
@@ -308,9 +325,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                let png = rep.representation(using: .png, properties: [:]) {
                 try? png.write(to: out)
             }
-            let title = self.statusItem.button?.title ?? ""
-            try? title.write(to: out.deletingPathExtension().appendingPathExtension("title.txt"),
-                             atomically: true, encoding: .utf8)
+            try? (self.statusItem.button?.toolTip ?? "").write(
+                to: out.deletingPathExtension().appendingPathExtension("tooltip.txt"),
+                atomically: true, encoding: .utf8)
+            // Menu bar item as it looks on a light and a dark bar.
+            if let icon = self.statusItem.button?.image {
+                for (suffix, bg, fg) in [("menubar-light", NSColor.white, NSColor.black),
+                                         ("menubar-dark", NSColor(white: 0.15, alpha: 1), NSColor.white)] {
+                    let scale: CGFloat = 3
+                    let size = NSSize(width: icon.size.width * scale + 24, height: icon.size.height * scale + 12)
+                    let img = NSImage(size: size, flipped: false) { rect in
+                        bg.setFill(); rect.fill()
+                        let tinted = NSImage(size: icon.size, flipped: false) { r in
+                            icon.draw(in: r); fg.set(); r.fill(using: .sourceAtop); return true
+                        }
+                        tinted.draw(in: NSRect(x: 12, y: 6, width: icon.size.width * scale, height: icon.size.height * scale))
+                        return true
+                    }
+                    if let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                       let png = rep.representation(using: .png, properties: [:]) {
+                        try? png.write(to: out.deletingPathExtension().appendingPathExtension("\(suffix).png"))
+                    }
+                }
+            }
             NSApp.terminate(nil)
         }
     }

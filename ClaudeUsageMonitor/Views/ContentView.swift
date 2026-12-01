@@ -264,10 +264,7 @@ struct ContentView: View {
 
     private var barsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Claude")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.primary)
-                .padding(.bottom, 14)
+            cardTitle("Claude", icon: "claude")
 
             if let data = service.usageData {
                 TimelineView(.periodic(from: .now, by: 60)) { _ in
@@ -278,7 +275,8 @@ struct ContentView: View {
                             resetLabel: data.sessionResetLabel,
                             used: data.sessionUsed,
                             limit: data.sessionLimit,
-                            progress: data.sessionPercentage
+                            progress: data.sessionPercentage,
+                            detail: resetDetail(data.resetDate)
                         )
 
                         Divider()
@@ -296,7 +294,8 @@ struct ContentView: View {
                                 resetLabel: data.weeklyResetLabel,
                                 used: data.messagesUsed,
                                 limit: data.messagesLimit,
-                                progress: data.weeklyPercentage
+                                progress: data.weeklyPercentage,
+                                detail: resetDetail(data.weeklyResetDate)
                             )
 
                             if data.hasSonnetData {
@@ -370,10 +369,7 @@ struct ContentView: View {
 
     private var antigravitySection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Antigravity")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.primary)
-                .padding(.bottom, 14)
+            cardTitle("Antigravity", icon: "antigravity")
 
             if let usage = agy.usage {
                 TimelineView(.periodic(from: .now, by: 60)) { _ in
@@ -388,11 +384,13 @@ struct ContentView: View {
                                     .foregroundStyle(.secondary)
                                 if let w = group.fiveHour {
                                     usageBarRow(title: "Current session", resetLabel: w.sessionResetLabel,
-                                                used: Int((w.used * 100).rounded()), limit: 100, progress: w.used)
+                                                used: Int((w.used * 100).rounded()), limit: 100, progress: w.used,
+                                                detail: resetDetail(w.resetDate))
                                 }
                                 if let w = group.weekly {
                                     usageBarRow(title: "Weekly", resetLabel: w.weeklyResetLabel,
-                                                used: Int((w.used * 100).rounded()), limit: 100, progress: w.used)
+                                                used: Int((w.used * 100).rounded()), limit: 100, progress: w.used,
+                                                detail: resetDetail(w.resetDate))
                                 }
                             }
                         }
@@ -428,7 +426,8 @@ struct ContentView: View {
         resetLabel: String?,
         used: Int,
         limit: Int,
-        progress: Double
+        progress: Double,
+        detail: String? = nil
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
@@ -474,6 +473,7 @@ struct ContentView: View {
                     .frame(height: 8)
             }
         }
+        .modifier(HoverDetail(detail: detail))
     }
 
     private func extraUsageRow(data: UsageData) -> some View {
@@ -625,4 +625,46 @@ struct ContentView: View {
 
     // MARK: - Helpers
 
+    private func cardTitle(_ title: String, icon: String) -> some View {
+        HStack(spacing: 7) {
+            if let img = ProviderIcon.brand(icon) {
+                Image(nsImage: img)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 16, height: 16)
+            }
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.primary)
+        }
+        .padding(.bottom, 14)
+    }
+
+    /// Exact reset moment, shown on hover.
+    private func resetDetail(_ date: Date?) -> String? {
+        guard let date else { return nil }
+        let f = DateFormatter()
+        f.dateFormat = "EEE M/d HH:mm"
+        return "Resets at \(f.string(from: date))"
+    }
+
+}
+
+/// Hover highlight plus a tooltip with the exact numbers behind a row.
+private struct HoverDetail: ViewModifier {
+    let detail: String?
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.primary.opacity(hovering ? 0.06 : 0))
+            )
+            .padding(.horizontal, -6)
+            .onHover { hovering = $0 }
+            .help(detail ?? "")
+    }
 }
