@@ -37,7 +37,5 @@ docs/superpowers/
 
 # Machine-local secrets (Kuma push URLs etc.) never belong in this public repo
 local.env
-*.env
-!*.env.example
 __pycache__/
 *.pyc
