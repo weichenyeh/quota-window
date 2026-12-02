@@ -482,7 +482,7 @@ struct ContentView: View {
 
     /// Who opened the running window: the Mac mini prewarm, or someone by hand.
     private func openerLabel(_ group: AntigravityGroup) -> String? {
-        guard let reset = group.fiveHour?.resetDate else { return nil }
+        guard let five = group.fiveHour, five.used > 0, let reset = five.resetDate else { return nil }
         let start = reset.addingTimeInterval(-5 * 3600)
         let byPrewarm = autowake.services["antigravity"]?.opened(windowStart: start) ?? false
         return (byPrewarm ? "Opened by prewarm " : "Opened by hand ") + hhmm(start)

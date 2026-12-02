@@ -34,7 +34,7 @@ struct AutowakeStatus {
 
     /// Whether a window that started at `start` was opened by this prewarm run.
     func opened(windowStart start: Date) -> Bool {
-        guard let t = lastTime else { return false }
+        guard lastOK, let t = lastTime else { return false }
         return abs(t.timeIntervalSince(start)) < 15 * 60
     }
 

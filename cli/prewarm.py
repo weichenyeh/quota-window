@@ -27,7 +27,7 @@ TIME_RE = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 CLAUDE_TIMES_RE = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9](,([01][0-9]|2[0-3]):[0-5][0-9])*$")
 
 JSON_COMMANDS = (
-    ("claude", "cd ~/Developer/claude-autowake && ./status.sh --json"),
+    ("claude", "~/.claude-autowake/bin/status.sh --json"),
     ("codex", "/usr/bin/python3 ~/.codex-autowake/bin/codex_autowake.py status --json"),
     ("agy", "/usr/bin/python3 ~/.agy-autowake/bin/agy_autowake.py status --json"),
 )
@@ -82,7 +82,7 @@ def format_kuma(configured, last_run):
         return "已設定（尚未回報）"
     delivery = last_run.get("kuma_delivery")
     if delivery == "已送達":
-        delivery = "up" if last_run.get("outcome") == "ok" else "down"
+        delivery = "up" if last_run.get("outcome") in ("ok", "disabled") else "down"
     if delivery in ("up", "down"):
         return "已送達（" + delivery + "）"
     return delivery or "沒有回報"
@@ -150,7 +150,7 @@ def print_cheatsheet():
     print("  看狀態   prewarm                         三家總覽（本頁）")
     print("           prewarm <服務>                  單一服務詳情與 log 位置")
     print("  排程     prewarm <claude|agy> time [平日HH:MM [週末HH:MM]]  查看或修改平日／週末時間")
-    print("           prewarm <claude|agy> on | off   開或關（關閉時排程照跑、不送、照樣回報 Kuma）")
+    print("           prewarm <claude|agy|codex> on | off  開或關（關閉時排程照跑、不送、照樣回報 Kuma）")
     print("           prewarm <claude|agy> now        立刻預熱一次（關閉時也會送）")
     print("           prewarm codex time [HH:MM]      Codex 的每日時間")
     print("  單次驗證 prewarm <codex|agy> once HH:MM  今天預約多跑一次（不改排程、不送 Kuma）")
@@ -163,9 +163,9 @@ def print_help():
     print_cheatsheet()
     print("")
     print("服務支援對照：")
-    print("  claude   status | time [HH:MM[,HH:MM]] | on | off")
-    print("  codex    status | time [HH:MM] | once HH:MM | quota")
-    print("  agy      status | time [HH:MM] | once HH:MM | ping（立即前景測一次）")
+    print("  claude   status | time [平日HH:MM [週末HH:MM]] | on | off | now")
+    print("  codex    status | time [HH:MM] | on | off | once HH:MM | quota")
+    print("  agy      status | time [平日HH:MM [週末HH:MM]] | on | off | now | once HH:MM | ping（立即前景測一次）")
     print("")
     print("進階操作（更改 Kuma Push URL、看完整 log）：ssh mac-mini")
 
@@ -203,6 +203,8 @@ def show_overview(as_json=False):
                 loaded = "未安裝"
             else:
                 sched = data.get("daily_time") or "無排程"
+                if data.get("daily_time") and "enabled" in data:
+                    sched += "（開啟）" if data.get("enabled") else "（已關閉）"
                 loaded = "已載入" if data.get("loaded") else "未載入"
             last = data.get("last_daily")
 
@@ -312,7 +314,7 @@ def dispatch_service(svc, rest):
     # codex / agy
     script = (".codex-autowake/bin/codex_autowake.py" if svc == "codex"
               else ".agy-autowake/bin/agy_autowake.py")
-    allowed = ("status", "time", "once", "quota") if svc == "codex" else ("status", "time", "once", "ping")
+    allowed = ("status", "time", "on", "off", "once", "quota") if svc == "codex" else ("status", "time", "once", "ping")
 
     if action in ("-h", "--help", "help"):
         print(f"用法：prewarm {svc} <{' | '.join(allowed)}>")
@@ -364,6 +366,12 @@ def dispatch_service(svc, rest):
         else:
             format_codex_quota(proc.stdout)
         return 0
+
+    if action in ("on", "off"):
+        if extra:
+            print(f"prewarm {svc}: {action} 不接受額外參數", file=sys.stderr)
+            return 2
+        return run_remote(f"/usr/bin/python3 ~/{script} {action}").returncode
 
     if action == "ping":
         if extra:
