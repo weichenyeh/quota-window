@@ -76,6 +76,20 @@ def daily_time():
     return value
 
 
+def enabled():
+    """預熱開關，由 on/off 寫入 config.json；關掉時排程照跑、不送請求、照樣回報 Kuma。"""
+    if not CONFIG.exists():
+        return True
+    return json.loads(CONFIG.read_text()).get("enabled", True)
+
+
+def set_enabled(on):
+    cfg = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
+    cfg["enabled"] = bool(on)
+    secure_json(CONFIG, cfg)
+    print("codex 已" + ("開啟" if on else "關閉") + "預熱")
+
+
 def codex_env():
     env = os.environ.copy()
     for key in ("OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"):
@@ -185,6 +199,9 @@ def run(kind="daily"):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return finish(False, "已有一次 Codex 請求正在執行", "lock")
+
+            if kind == "daily" and not enabled():
+                return finish(True, "預熱已關閉，沒有送出請求", "disabled", disabled=True)
 
             record("preflight")
             if not CODEX.is_file():
@@ -428,7 +445,7 @@ def status_data():
     """現況的機器可讀版本，給 vault 的 facts.py 取用；欄位只增不改名。"""
     data = {"service": "codex", "installed": PLIST.exists(), "daily_time": None,
             "loaded": False, "once_scheduled": None, "kuma_configured": bool(push_url()),
-            "last_daily": None, "last_once": None}
+            "last_daily": None, "last_once": None, "enabled": enabled()}
     if PLIST.exists():
         interval = plistlib.loads(PLIST.read_bytes())["StartCalendarInterval"]
         data["daily_time"] = "%02d:%02d" % (interval["Hour"], interval["Minute"])
@@ -446,6 +463,7 @@ def status_data():
             data[key] = {
                 "time": result["time"],
                 "outcome": ("running" if result["status"] == "running" else
+                            "disabled" if result.get("disabled") else
                             "ok" if result.get("ok") else "failed"),
                 "detail": result.get("detail", ""),
                 "kuma_delivery": result.get("kuma_delivery"),
@@ -455,6 +473,7 @@ def status_data():
 
 def status():
     print("排程：" + (str(PLIST) if PLIST.exists() else "尚未安裝"))
+    print("預熱：" + ("開啟" if enabled() else "已關閉"))
     if PLIST.exists():
         data = plistlib.loads(PLIST.read_bytes())
         print("觸發：每日 %02d:%02d（機器當地時間）" %
@@ -474,6 +493,7 @@ def status():
             continue
         result = json.loads(path.read_text())
         outcome = ("執行中" if result["status"] == "running" else
+                   "已關閉" if result.get("disabled") else
                    "成功" if result.get("ok") else "失敗")
         print("上次" + name + "：" + result["time"] + "，" + outcome +
               "，階段=" + result["phase"] + "，" + result.get("detail", ""))
@@ -485,7 +505,7 @@ def status():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("run", "run-once", "install", "status",
-                                           "time", "once", "quota", "set-push-url"))
+                                           "on", "off", "time", "once", "quota", "set-push-url"))
     parser.add_argument("value", nargs="?")
     parser.add_argument("--json", action="store_true", help="status 改以 JSON 輸出")
     args = parser.parse_args()
@@ -493,7 +513,7 @@ def main():
         parser.error("--json 只用於 status")
     if args.action in ("once", "run-once") and not args.value:
         parser.error(args.action + " 需要時間或排程識別")
-    if args.action in ("run", "install", "status", "quota", "set-push-url") and args.value:
+    if args.action in ("run", "install", "status", "on", "off", "quota", "set-push-url") and args.value:
         parser.error(args.action + " 不接受額外參數")
     try:
         if args.action == "run":
@@ -507,6 +527,8 @@ def main():
                 print(json.dumps(status_data(), ensure_ascii=False))
             else:
                 status()
+        if args.action in ("on", "off"):
+            set_enabled(args.action == "on")
         if args.action == "time":
             change_time(args.value)
         if args.action == "once":
