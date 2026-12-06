@@ -105,6 +105,7 @@ struct PoolCard<ExpandedContent: View>: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .layoutPriority(1)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.tertiary)
@@ -162,7 +163,7 @@ struct PoolCard<ExpandedContent: View>: View {
                 Text(label)
                     .font(.system(size: 10, weight: .medium))
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 5)
             .padding(.vertical, 3)
             .background(
                 Capsule()

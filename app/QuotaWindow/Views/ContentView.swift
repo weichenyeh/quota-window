@@ -34,7 +34,7 @@ struct ContentView: View {
                 footer
             }
         }
-        .frame(width: 344)
+        .frame(width: 376)
     }
 
     // MARK: - Header
@@ -54,7 +54,8 @@ struct ContentView: View {
 
             Spacer()
 
-            if let plan = service.usageData?.planType, !plan.isEmpty {
+            if let plan = service.usageData?.planType,
+               !plan.isEmpty, plan.lowercased() != "unknown" {
                 Text(plan.uppercased())
                     .font(.system(size: 9.5, weight: .bold, design: .rounded))
                     .foregroundStyle(.secondary)
