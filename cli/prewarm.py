@@ -9,6 +9,7 @@
   <codex|agy> once HH:MM
   codex quota
   agy ping
+  agy reset [on | off | cutoff HH:MM]
 """
 
 import datetime as dt
@@ -155,6 +156,7 @@ def print_cheatsheet():
     print("           prewarm codex time [HH:MM]      Codex 的每日時間")
     print("  單次驗證 prewarm <codex|agy> once HH:MM  今天預約多跑一次（不改排程、不送 Kuma）")
     print("           prewarm codex quota             查 Codex 五小時額度與重置時間")
+    print("  重置偵測 prewarm agy reset [on|off|cutoff HH:MM]  Antigravity 臨時重置自動預熱")
 
 
 def print_help():
@@ -165,7 +167,7 @@ def print_help():
     print("服務支援對照：")
     print("  claude   status | time [平日HH:MM [週末HH:MM]] | on | off | now")
     print("  codex    status | time [HH:MM] | on | off | once HH:MM | quota")
-    print("  agy      status | time [平日HH:MM [週末HH:MM]] | on | off | now | once HH:MM | ping（立即前景測一次）")
+    print("  agy      status | time [平日HH:MM [週末HH:MM]] | on | off | now | once HH:MM | ping | reset [on|off|cutoff HH:MM]")
     print("")
     print("進階操作（更改 Kuma Push URL、看完整 log）：ssh mac-mini")
 
@@ -231,6 +233,18 @@ def show_overview(as_json=False):
     for row in rows:
         print(render(row))
 
+    agy_rw = (results.get("agy") or {}).get("reset_watch")
+    if agy_rw:
+        state_lbl = "開啟" if agy_rw.get("enabled") else "關閉"
+        agent_lbl = "已載入" if agy_rw.get("watch_agent_loaded") else "未載入"
+        poll_lbl = short_time(agy_rw.get("last_poll"))
+        pend = agy_rw.get("pending") or {}
+        pend_lbl = ("、".join(f"{g}({short_time(v.get('next_allowed_at'))})" for g, v in pend.items())
+                    if pend else "無")
+        err_lbl = f"｜錯誤：{agy_rw['last_error']}" if agy_rw.get("last_error") else ""
+        print(f"\nAntigravity 重置偵測：{state_lbl}（截止 {agy_rw.get('cutoff', '—')}）｜"
+              f"排程 {agent_lbl}｜上次輪詢 {poll_lbl}｜待觸發 {pend_lbl}{err_lbl}")
+
     if failures:
         print("\n異常細節：")
         for key, detail in failures:
@@ -277,6 +291,15 @@ def dispatch_prewarm(svc, action, extra):
             print(f"prewarm {svc}: {action} 不接受額外參數", file=sys.stderr)
             return 2
         return run_remote(f"{PREWARM} {action} {target}").returncode
+    if action == "reset":
+        if not extra:
+            return run_remote(f"{PREWARM} reset {target}").returncode
+        if extra in (["on"], ["off"]):
+            return run_remote(f"{PREWARM} reset {target} {extra[0]}").returncode
+        if len(extra) == 2 and extra[0] == "cutoff" and HHMM_RE.match(extra[1]):
+            return run_remote(f"{PREWARM} reset {target} cutoff {extra[1]}").returncode
+        print("prewarm agy: 用法 reset [on | off | cutoff HH:MM]", file=sys.stderr)
+        return 2
     # time
     if not extra:
         return run_remote(f"{PREWARM} status {target}").returncode
@@ -291,7 +314,8 @@ def dispatch_service(svc, rest):
     action = rest[0] if rest else "status"
     extra = rest[1:]
 
-    if svc in ("claude", "agy") and action in ("on", "off", "now", "time"):
+    if (svc in ("claude", "agy") and action in ("on", "off", "now", "time")) or (
+            svc == "agy" and action == "reset"):
         return dispatch_prewarm(svc, action, extra)
 
     if svc == "claude":
@@ -333,7 +357,8 @@ def dispatch_service(svc, rest):
         if rc == 0:
             print("")
             print(f"常用：prewarm {svc} time HH:MM｜prewarm {svc} once HH:MM" +
-                  ("｜prewarm codex quota" if svc == "codex" else ""))
+                  ("｜prewarm codex quota" if svc == "codex"
+                   else "｜prewarm agy reset [on|off|cutoff HH:MM]"))
         return rc
 
     if action == "time":
@@ -400,7 +425,7 @@ def main(argv):
         return 2
     if first in SERVICES:
         return dispatch_service(first, argv[1:])
-    if first in ("time", "on", "off", "once", "quota", "ping"):
+    if first in ("time", "on", "off", "once", "quota", "ping", "reset"):
         example = f"prewarm claude {first}" if first in ("time", "on", "off") else f"prewarm agy {first}"
         print(f"prewarm: 請先指定服務（claude | codex | agy），例如：{example}", file=sys.stderr)
         print("執行 `prewarm --help` 看完整指令。", file=sys.stderr)

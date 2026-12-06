@@ -5,6 +5,7 @@
   prewarm on|off <service>                      開或關（關掉時排程照跑、不送請求、照樣回報 Kuma）
   prewarm set <service> <weekday HH:MM> <weekend HH:MM>
   prewarm now <service>                         立刻預熱一次（關掉時也會送）
+  prewarm reset antigravity [on|off|cutoff HH:MM]  Antigravity 重置自動觸發設定
   prewarm check                                 在登入階段檢查各家登入狀態（由 LaunchAgent 每 6 小時跑）
   prewarm doctor                                這台 server 還缺什麼
   prewarm install-check-agent                   安裝上面那個 LaunchAgent
@@ -176,11 +177,14 @@ def service_status(svc):
     loaded = subprocess.run(["launchctl", "print", "gui/%d/%s" % (os.getuid(), s["label"])],
                             capture_output=True).returncode == 0
     last = own.get("last_run") or own.get("last_daily")
-    return {"service": svc, "enabled": get_enabled(svc), "loaded": loaded, "auth": auth_state(svc),
+    data = {"service": svc, "enabled": get_enabled(svc), "loaded": loaded, "auth": auth_state(svc),
             "weekday": weekday, "weekend": weekend,
             "last": last, "last_manual": own.get("last_once"),
             "models": (last or {}).get("models") or (own.get("last_once") or {}).get("models"),
             "catalog": own.get("catalog")}
+    if "reset_watch" in own:
+        data["reset_watch"] = own["reset_watch"]
+    return data
 
 
 # ── sign-in state ────────────────────────────────────────────────────────
@@ -282,11 +286,27 @@ def doctor():
                           capture_output=True, text=True)
     add("開機自動登入（LaunchAgent 與鑰匙圈要有登入階段）", auto.returncode == 0 and auto.stdout.strip() != "",
         "系統設定 → 使用者與群組 → 自動登入，選這個帳號（要輸入密碼，需本人操作）")
-    for label in (SERVICES["claude"]["label"], SERVICES["antigravity"]["label"], "com.yeh.codex-autowake", CHECK_LABEL):
+    for label in (SERVICES["claude"]["label"], SERVICES["antigravity"]["label"],
+                  "com.yeh.agy-autowake.watch", "com.yeh.codex-autowake", CHECK_LABEL):
         loaded = subprocess.run(["launchctl", "print", "gui/%d/%s" % (os.getuid(), label)],
                                 capture_output=True).returncode == 0
         add("排程已載入：" + label, loaded,
             "prewarm install-check-agent" if label == CHECK_LABEL else "在 repo 執行 ./install.sh server")
+    rw = service_status("antigravity").get("reset_watch") or {}
+    if rw.get("enabled", True):
+        import datetime as dt
+        last_ok = rw.get("last_ok_poll")
+        last_err = rw.get("last_error")
+        poll_ok = False
+        if last_ok:
+            try:
+                iso = last_ok[:-1] + "+00:00" if last_ok.endswith("Z") else last_ok
+                age = (dt.datetime.now().astimezone() - dt.datetime.fromisoformat(iso)).total_seconds()
+                poll_ok = age <= 3600
+            except ValueError:
+                poll_ok = False
+        add("Antigravity 重置偵測最近一次成功輪詢（%s）" % (last_ok or "尚無"),
+            poll_ok, last_err or "檢查 ~/.agy-autowake/watch.log 與登入狀態")
     for svc in ("claude", "antigravity", "codex"):
         a = auth_state(svc)
         hint = {"needs_sign_in": "螢幕分享進 Mac mini，在終端機重新登入 " + svc,
@@ -312,14 +332,27 @@ def now(svc):
     return subprocess.run(s["run"]).returncode
 
 
+def reset_watch(svc, args):
+    if svc != "antigravity":
+        raise SystemExit("目前僅 antigravity 支援 reset 設定")
+    cmd = [PY, str(HOME / ".agy-autowake/bin/agy_autowake.py"), "reset", *args]
+    return subprocess.run(cmd).returncode
+
+
 def main():
+    raw_argv = sys.argv[1:]
+    if len(raw_argv) >= 2 and raw_argv[0] in ("agy", "antigravity") and raw_argv[1] == "reset":
+        raw_argv = ["reset", "antigravity", *raw_argv[2:]]
+    elif len(raw_argv) >= 2 and raw_argv[0] == "reset" and raw_argv[1] == "agy":
+        raw_argv = ["reset", "antigravity", *raw_argv[2:]]
+
     ap = argparse.ArgumentParser(description="Quota-window prewarm for Claude and Antigravity")
-    ap.add_argument("action", choices=("status", "on", "off", "set", "now", "check", "doctor",
+    ap.add_argument("action", choices=("status", "on", "off", "set", "now", "reset", "check", "doctor",
                                        "install-check-agent"))
     ap.add_argument("service", nargs="?", choices=tuple(SERVICES))
     ap.add_argument("times", nargs="*")
     ap.add_argument("--json", action="store_true")
-    a = ap.parse_args()
+    a = ap.parse_args(raw_argv)
 
     if a.action == "check":
         return check()
@@ -337,9 +370,18 @@ def main():
                 print("%-12s %s  平日 %s  週末 %s  上次 %s %s  登入 %s" % (
                     svc, "開" if d["enabled"] else "關", d["weekday"], d["weekend"],
                     last.get("time", "-"), last.get("outcome", ""), d["auth"]["state"]))
+                rw = d.get("reset_watch")
+                if rw:
+                    pending = "、".join(rw.get("pending") or {}) or "無"
+                    err = "  錯誤=" + rw["last_error"] if rw.get("last_error") else ""
+                    print("  重置偵測 %s  截止 %s  待觸發 %s  上次輪詢 %s%s" % (
+                        "開" if rw.get("enabled") else "關",
+                        rw.get("cutoff", "-"), pending, rw.get("last_poll") or "-", err))
         return 0
     if not a.service:
         ap.error("要指定 service：claude 或 antigravity")
+    if a.action == "reset":
+        return reset_watch(a.service, a.times)
     if a.action in ("on", "off"):
         set_enabled(a.service, a.action == "on")
         remember(a.service, enabled=(a.action == "on"))
