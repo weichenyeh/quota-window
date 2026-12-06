@@ -2,34 +2,23 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var service: ClaudeAPIService
-
     @EnvironmentObject var updater: UpdateService
-
     @EnvironmentObject var agy: AntigravityService
-
     @EnvironmentObject var autowake: AutowakeService
-
     @EnvironmentObject var agySessions: AgySessionService
-
     @EnvironmentObject var habits: HabitsService
 
-    @AppStorage("panelLayout") private var layoutRaw = PanelLayout.tabs.rawValue
-    @State private var tab = "overview"
     @State private var expanded: Set<String> = []
-
-    private var layout: PanelLayout { PanelLayout(rawValue: layoutRaw) ?? .tabs }
 
     private var refreshIntervalLabel: String {
         let interval = UserDefaults.standard.double(forKey: "refreshInterval")
         let secs = interval > 0 ? interval : 120
         if secs < 60 { return "\(Int(secs))s" }
-        let mins = Int(secs / 60)
-        return "\(mins)m"
+        return "\(Int(secs / 60))m"
     }
 
     var body: some View {
         ZStack {
-            // Frosted-glass base
             Rectangle()
                 .fill(.ultraThinMaterial)
                 .ignoresSafeArea()
@@ -45,7 +34,7 @@ struct ContentView: View {
                 footer
             }
         }
-        .frame(width: 320)
+        .frame(width: 344)
     }
 
     // MARK: - Header
@@ -65,6 +54,15 @@ struct ContentView: View {
 
             Spacer()
 
+            if let plan = service.usageData?.planType, !plan.isEmpty {
+                Text(plan.uppercased())
+                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.07))
+                    .clipShape(Capsule())
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -77,60 +75,271 @@ struct ContentView: View {
         )
     }
 
-    private func planBadge(_ plan: String) -> some View {
-        Text(plan.uppercased())
-            .font(.system(size: 10, weight: .bold, design: .rounded))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(planColor(plan))
-            .clipShape(Capsule())
-    }
-
-    private func planColor(_ plan: String) -> Color {
-        switch plan.lowercased() {
-        case "pro":  return .green
-        case "max":  return .purple
-        case "team": return .blue
-        default:     return .gray
-        }
-    }
-
-    // MARK: - Main scrollable area
+    // MARK: - Main content
 
     private var scrollableContent: some View {
-        VStack(spacing: 16) {
-            if service.isLoading && service.usageData == nil {
+        Group {
+            if service.isLoading && service.usageData == nil && agy.usage == nil {
                 loadingView
-            } else if let msg = service.errorMessage, service.usageData == nil {
+            } else if let msg = service.errorMessage, service.usageData == nil && agy.usage == nil {
                 errorView(msg)
             } else {
-                if let data = service.usageData, data.isStale {
-                    staleBanner
-                }
-                switch layout {
-                case .cards:
-                    tipsSection
-                    barsSection
-                    antigravitySection
-                case .tabs:
-                    tabsLayout
-                case .expand:
-                    expandLayout
+                ViewThatFits(in: .vertical) {
+                    poolsBody
+                    ScrollView {
+                        poolsBody
+                    }
+                    .frame(height: 620)
                 }
             }
         }
-        .padding(16)
     }
 
-    // MARK: - Update banner
+    private var poolsBody: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { _ in
+            VStack(spacing: 10) {
+                if let data = service.usageData, data.isStale {
+                    staleBanner
+                }
+                tipsSection
+
+                PoolCard(
+                    pool: claudePool,
+                    isExpanded: expanded.contains("claude"),
+                    onToggleExpand: { toggleExpanded("claude") },
+                    onRetryLogin: { service.refresh() }
+                ) {
+                    claudeExpandedDetails
+                }
+
+                PoolCard(
+                    pool: antigravityPool(
+                        id: "ag-gemini",
+                        title: "Antigravity › Gemini",
+                        rawGroupName: "Gemini Models",
+                        groupKey: "Gemini",
+                        accent: Color(red: 0x42 / 255.0, green: 0x85 / 255.0, blue: 0xF4 / 255.0),
+                        showWeeklySwitch: true
+                    ),
+                    isExpanded: expanded.contains("ag-gemini"),
+                    onToggleExpand: { toggleExpanded("ag-gemini") },
+                    onRetryLogin: { agy.refresh() }
+                ) {
+                    agExpandedDetails(
+                        groupKey: "Gemini",
+                        showShared: expanded.contains("ag-gemini")
+                    )
+                }
+
+                PoolCard(
+                    pool: antigravityPool(
+                        id: "ag-claude",
+                        title: "Antigravity › Claude",
+                        rawGroupName: "Claude and GPT models",
+                        groupKey: "Claude",
+                        accent: Color(red: 0xD9 / 255.0, green: 0x77 / 255.0, blue: 0x57 / 255.0),
+                        showWeeklySwitch: false
+                    ),
+                    isExpanded: expanded.contains("ag-claude"),
+                    onToggleExpand: { toggleExpanded("ag-claude") },
+                    onRetryLogin: { agy.refresh() }
+                ) {
+                    agExpandedDetails(
+                        groupKey: "Claude",
+                        showShared: expanded.contains("ag-claude") && !expanded.contains("ag-gemini")
+                    )
+                }
+            }
+            .padding(14)
+        }
+    }
+
+    private func toggleExpanded(_ id: String) {
+        withAnimation(.easeOut(duration: 0.18)) {
+            if expanded.contains(id) {
+                expanded.remove(id)
+            } else {
+                expanded.insert(id)
+            }
+        }
+    }
+
+    // MARK: - Pool builders
+
+    private var claudePool: QuotaPool {
+        let data = service.usageData
+        let aw = autowake.services["claude"]
+        var opener: String?
+        if let data, data.sessionPercentage > 0, let reset = data.resetDate {
+            let start = reset.addingTimeInterval(-5 * 3600)
+            let byPrewarm = aw?.opened(windowStart: start) ?? false
+            opener = (byPrewarm ? "Prewarm " : "Hand ") + PoolFormatting.hhmm(start)
+        }
+        return QuotaPool(
+            id: "claude",
+            title: "Claude",
+            leadIcon: "claude",
+            accent: Color(red: 0xD9 / 255.0, green: 0x77 / 255.0, blue: 0x57 / 255.0),
+            serviceKey: "claude",
+            groupKey: nil,
+            hasData: data != nil,
+            loadingOrError: service.errorMessage,
+            needsLoginPrompt: service.errorMessage != nil,
+            sessionUsed: data?.sessionPercentage,
+            sessionReset: data?.resetDate,
+            sessionResetText: data?.sessionResetLabel,
+            sessionDetail: data.flatMap { resetDetail($0.resetDate) },
+            weeklyUsed: data?.weeklyPercentage,
+            weeklyReset: data?.weeklyResetDate,
+            weeklyResetText: data?.weeklyResetLabel,
+            weeklyDetail: data.flatMap { resetDetail($0.weeklyResetDate) },
+            dailyEnabled: aw?.enabled ?? false,
+            weeklyEnabled: nil,
+            pendingAt: nil,
+            pendingKind: nil,
+            lastDetectionAt: nil,
+            openerText: opener,
+            runOutETA: nil,
+            autowake: aw,
+            suggestion: habits.providers["claude"]?.suggest
+        )
+    }
+
+    private func antigravityPool(
+        id: String,
+        title: String,
+        rawGroupName: String,
+        groupKey: String,
+        accent: Color,
+        showWeeklySwitch: Bool
+    ) -> QuotaPool {
+        let g = agy.usage?.group(named: rawGroupName)
+        let aw = autowake.services["antigravity"]
+        let flags = aw?.groups[groupKey]
+        var opener: String?
+        if let g, let five = g.fiveHour, five.used > 0, let reset = five.resetDate {
+            let start = reset.addingTimeInterval(-5 * 3600)
+            let byPrewarm = aw?.opened(windowStart: start) ?? false
+            opener = (byPrewarm ? "Prewarm " : "Hand ") + PoolFormatting.hhmm(start)
+        }
+        return QuotaPool(
+            id: id,
+            title: title,
+            leadIcon: "antigravity",
+            accent: accent,
+            serviceKey: "antigravity",
+            groupKey: groupKey,
+            hasData: g != nil,
+            loadingOrError: agy.errorMessage,
+            needsLoginPrompt: false,
+            sessionUsed: g?.fiveHour?.used,
+            sessionReset: g?.fiveHour?.resetDate,
+            sessionResetText: g?.fiveHour?.sessionResetLabel,
+            sessionDetail: g.flatMap { resetDetail($0.fiveHour?.resetDate) },
+            weeklyUsed: g?.weekly?.used,
+            weeklyReset: g?.weekly?.resetDate,
+            weeklyResetText: g?.weekly?.weeklyResetLabel,
+            weeklyDetail: g.flatMap { resetDetail($0.weekly?.resetDate) },
+            dailyEnabled: flags?.daily ?? false,
+            weeklyEnabled: showWeeklySwitch ? (flags?.weekly ?? true) : nil,
+            pendingAt: flags?.pendingAt,
+            pendingKind: flags?.pendingKind,
+            lastDetectionAt: flags?.lastDetectionAt,
+            openerText: opener,
+            runOutETA: g.flatMap { agy.runOut(for: $0) },
+            autowake: aw,
+            suggestion: habits.providers["antigravity"]?.suggest
+        )
+    }
+
+    // MARK: - Expanded pool details
+
+    @ViewBuilder
+    private var claudeExpandedDetails: some View {
+        if let data = service.usageData {
+            if data.hasSonnetData || data.hasClaudeDesignData {
+                Divider().opacity(0.3).padding(.vertical, 2)
+                VStack(alignment: .leading, spacing: 7) {
+                    if data.hasSonnetData {
+                        PoolBarRow(
+                            title: "Sonnet",
+                            resetText: data.sonnetResetLabel ?? "Weekly",
+                            progress: data.sonnetPercentage,
+                            detail: resetDetail(data.sonnetResetDate),
+                            rightNote: nil
+                        )
+                    }
+                    if data.hasClaudeDesignData {
+                        PoolBarRow(
+                            title: "Design",
+                            resetText: data.claudeDesignResetLabel ?? "Weekly",
+                            progress: data.claudeDesignPercentage,
+                            detail: resetDetail(data.claudeDesignResetDate),
+                            rightNote: nil
+                        )
+                    }
+                }
+            }
+            if data.hasExtraUsage {
+                Divider().opacity(0.3).padding(.vertical, 2)
+                PoolBarRow(
+                    title: "Extra",
+                    resetText: "\(Int(data.extraUsageSpent)) of \(Int(data.extraUsageLimit)) credits",
+                    progress: data.extraUsagePercentage,
+                    detail: nil,
+                    rightNote: nil
+                )
+            }
+            if data.hasRoutineData {
+                Divider().opacity(0.3).padding(.vertical, 2)
+                PoolBarRow(
+                    title: "Routines",
+                    resetText: "\(data.routineRunsRemaining) of \(data.routineRunsLimit) remaining",
+                    progress: data.routineRunsPercentage,
+                    detail: nil,
+                    rightNote: "\(data.routineRunsUsed)/\(data.routineRunsLimit)"
+                )
+            }
+            if data.rateLimitStatus == "Limited" {
+                Divider().opacity(0.3).padding(.vertical, 2)
+                Label("Rate limited", systemImage: "bolt.slash.fill")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.orange)
+            }
+        }
+        Divider().opacity(0.3).padding(.vertical, 2)
+        PatternsBlock(habits: habits.providers["claude"])
+    }
+
+    @ViewBuilder
+    private func agExpandedDetails(groupKey: String, showShared: Bool) -> some View {
+        let aw = autowake.services["antigravity"]
+        if let model = aw?.models[groupKey] {
+            Text("Warms with \(model)")
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+        }
+        if showShared {
+            if !agySessions.sessions.isEmpty {
+                Divider().opacity(0.3).padding(.vertical, 2)
+                agySessionsBlock
+            }
+            if let p = aw, p.catalogCount != nil {
+                Divider().opacity(0.3).padding(.vertical, 2)
+                modelListBlock(p)
+            }
+            Divider().opacity(0.3).padding(.vertical, 2)
+            PatternsBlock(habits: habits.providers["antigravity"])
+        }
+    }
+
+    // MARK: - Banners & shared blocks
 
     private var updateBanner: some View {
         Group {
             switch updater.updateState {
             case .none:
                 EmptyView()
-
             case .available(let version, let downloadURL):
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.down.circle.fill")
@@ -138,18 +347,12 @@ struct ContentView: View {
                         .font(.system(size: 13))
                     Text("v\(version) available")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.primary)
                     Spacer()
-                    Button("Update Now") {
-                        updater.downloadUpdate(from: downloadURL)
-                    }
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.blue)
-                    .buttonStyle(.plain)
-
-                    Button {
-                        updater.updateState = .none
-                    } label: {
+                    Button("Update Now") { updater.downloadUpdate(from: downloadURL) }
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.blue)
+                        .buttonStyle(.plain)
+                    Button { updater.updateState = .none } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(.secondary)
@@ -159,33 +362,17 @@ struct ContentView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(Color.blue.opacity(0.08))
-
             case .downloading(let progress):
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.down.circle")
                         .foregroundStyle(.blue)
                         .font(.system(size: 13))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Downloading… \(Int(progress * 100))%")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.primary)
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(Color.primary.opacity(0.10))
-                                    .frame(height: 3)
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(Color.blue)
-                                    .frame(width: geo.size.width * CGFloat(progress), height: 3)
-                            }
-                        }
-                        .frame(height: 3)
-                    }
+                    Text("Downloading… \(Int(progress * 100))%")
+                        .font(.system(size: 11, weight: .medium))
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(Color.blue.opacity(0.08))
-
             case .ready(let localURL):
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
@@ -193,7 +380,6 @@ struct ContentView: View {
                         .font(.system(size: 13))
                     Text("Update ready")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.primary)
                     Spacer()
                     Button("Open & Install") {
                         NSWorkspace.shared.open(localURL)
@@ -209,8 +395,6 @@ struct ContentView: View {
             }
         }
     }
-
-    // MARK: - Stale data banner
 
     private var staleBanner: some View {
         HStack(spacing: 6) {
@@ -232,12 +416,9 @@ struct ContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
-    // MARK: - Loading / error states
-
     private var loadingView: some View {
         VStack(spacing: 12) {
-            ProgressView()
-                .scaleEffect(1.3)
+            ProgressView().scaleEffect(1.3)
             Text("Loading usage data…")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -255,15 +436,16 @@ struct ContentView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            Button("Try Again") { service.refresh() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+            Button("Try Again") {
+                service.refresh()
+                agy.refresh()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
     }
-
-    // MARK: - Tips section
 
     private var tipsSection: some View {
         Group {
@@ -273,240 +455,30 @@ struct ContentView: View {
                         TipRowView(tip: tip)
                     }
                 }
-                .padding(.horizontal, 4)
-                .padding(.bottom, 6)
+                .padding(.horizontal, 2)
             }
         }
-    }
-
-    // MARK: - Bars section
-
-    private var barsSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            cardTitle("Claude", icon: "claude")
-
-            if let data = service.usageData {
-                TimelineView(.periodic(from: .now, by: 60)) { _ in
-                    VStack(spacing: 0) {
-                        // Current session bar
-                        usageBarRow(
-                            title: "Current session",
-                            resetLabel: data.sessionResetLabel,
-                            used: data.sessionUsed,
-                            limit: data.sessionLimit,
-                            progress: data.sessionPercentage,
-                            detail: resetDetail(data.resetDate)
-                        )
-
-                        Divider()
-                            .opacity(0.3)
-                            .padding(.vertical, 14)
-
-                        // Weekly limits section
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Weekly limits")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(.secondary)
-
-                            usageBarRow(
-                                title: "All models",
-                                resetLabel: data.weeklyResetLabel,
-                                used: data.messagesUsed,
-                                limit: data.messagesLimit,
-                                progress: data.weeklyPercentage,
-                                detail: resetDetail(data.weeklyResetDate)
-                            )
-
-                            if data.hasSonnetData {
-                                usageBarRow(
-                                    title: "Sonnet",
-                                    resetLabel: data.sonnetResetLabel,
-                                    used: Int((data.sonnetPercentage * 100).rounded()),
-                                    limit: 100,
-                                    progress: data.sonnetPercentage
-                                )
-                            }
-
-                            if data.hasClaudeDesignData {
-                                usageBarRow(
-                                    title: "Claude Design",
-                                    resetLabel: data.claudeDesignResetLabel,
-                                    used: Int((data.claudeDesignPercentage * 100).rounded()),
-                                    limit: 100,
-                                    progress: data.claudeDesignPercentage
-                                )
-                            }
-                        }
-
-                        if data.hasExtraUsage {
-                            Divider()
-                                .opacity(0.3)
-                                .padding(.vertical, 14)
-
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("Extra usage")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-
-                                extraUsageRow(data: data)
-                            }
-                        }
-
-                        if data.hasRoutineData {
-                            Divider()
-                                .opacity(0.3)
-                                .padding(.vertical, 14)
-
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("Daily routine runs")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-
-                                routineRunsRow(data: data)
-                            }
-                        }
-                    }
-                }
-            }
-            Divider().opacity(0.3).padding(.vertical, 14)
-            PrewarmControl(service: "claude", suggestion: habits.providers["claude"]?.suggest)
-            Divider().opacity(0.3).padding(.vertical, 14)
-            PatternsBlock(habits: habits.providers["claude"])
-        }
-        .padding(14)
-        .background(Color.primary.opacity(0.04))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            service.isLoading
-                ? AnyView(
-                    ProgressView()
-                        .scaleEffect(0.6)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                        .padding(8)
-                  )
-                : AnyView(EmptyView())
-        )
-    }
-
-    // MARK: - Antigravity section (same card and rows as Claude)
-
-    private var antigravitySection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            cardTitle("Antigravity", icon: "antigravity")
-
-            // 1 · Quota windows, per model group
-            if let usage = agy.usage {
-                TimelineView(.periodic(from: .now, by: 60)) { _ in
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(usage.groups.enumerated()), id: \.offset) { index, group in
-                            if index > 0 {
-                                Divider().opacity(0.3).padding(.vertical, 14)
-                            }
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack(alignment: .firstTextBaseline) {
-                                    Text(group.name)
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(.secondary)
-                                    Spacer()
-                                    if let opener = openerLabel(group) {
-                                        Text(opener).font(.system(size: 10)).foregroundStyle(.tertiary)
-                                    }
-                                }
-                                if let w = group.fiveHour {
-                                    usageBarRow(title: "Current session", resetLabel: w.sessionResetLabel,
-                                                used: Int((w.used * 100).rounded()), limit: 100, progress: w.used,
-                                                detail: resetDetail(w.resetDate))
-                                    if let eta = agy.runOut(for: group) {
-                                        Label("At this pace it runs out at \(hhmm(eta))", systemImage: "gauge.with.needle")
-                                            .font(.system(size: 11)).foregroundStyle(.orange)
-                                    }
-                                }
-                                if let w = group.weekly {
-                                    usageBarRow(title: "Weekly", resetLabel: w.weeklyResetLabel,
-                                                used: Int((w.used * 100).rounded()), limit: 100, progress: w.used,
-                                                detail: resetDetail(w.resetDate))
-                                }
-                            }
-                        }
-                    }
-                }
-            } else if let msg = agy.errorMessage {
-                Text(msg)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Loading…")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-            }
-
-            // 2 · Sessions: context size and prompt cache (hidden when nothing is open)
-            if !agySessions.sessions.isEmpty {
-                Divider().opacity(0.3).padding(.vertical, 14)
-                agySessionsBlock
-            }
-
-            // 3 · Prewarm
-            Divider().opacity(0.3).padding(.vertical, 14)
-            let prewarm = autowake.services["antigravity"]
-            PrewarmControl(service: "antigravity", suggestion: habits.providers["antigravity"]?.suggest)
-            if let models = prewarm?.models, !models.isEmpty {
-                Text("Warms with " + models.sorted { $0.key > $1.key }.map { $0.value }.joined(separator: " · "))
-                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
-            }
-
-            // 4 · Model list (one line unless it changed in the last 7 days)
-            if let p = prewarm, p.catalogCount != nil {
-                Divider().opacity(0.3).padding(.vertical, 14)
-                modelListBlock(p)
-            }
-
-            // 5 · Patterns over the last week
-            Divider().opacity(0.3).padding(.vertical, 14)
-            PatternsBlock(habits: habits.providers["antigravity"])
-        }
-        .padding(14)
-        .background(Color.primary.opacity(0.04))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            agy.isLoading
-                ? AnyView(
-                    ProgressView()
-                        .scaleEffect(0.6)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                        .padding(8)
-                  )
-                : AnyView(EmptyView())
-        )
-    }
-
-    /// Who opened the running window: the Mac mini prewarm, or someone by hand.
-    private func openerLabel(_ group: AntigravityGroup) -> String? {
-        guard let five = group.fiveHour, five.used > 0, let reset = five.resetDate else { return nil }
-        let start = reset.addingTimeInterval(-5 * 3600)
-        let byPrewarm = autowake.services["antigravity"]?.opened(windowStart: start) ?? false
-        return (byPrewarm ? "Opened by prewarm " : "Opened by hand ") + hhmm(start)
     }
 
     private var agySessionsBlock: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Sessions").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Sessions").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 5) {
                     ForEach(agySessions.sessions) { s in
                         HStack(spacing: 8) {
-                            Text(s.project).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                            Text(s.project).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
                             Spacer()
                             if let ctxLabel = s.contextLabel {
                                 Text(ctxLabel)
-                                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
                                     .foregroundStyle(s.isLarge ? .orange : .secondary)
                                     .help(s.isLarge ? "Over 300k tokens per turn: consider /compact or a new session"
                                                     : "Prompt size of the latest turn")
                             }
                             if let hit = s.cacheHit {
                                 Text("\(Int((hit * 100).rounded()))% cached")
-                                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
                             }
                             cacheBadge(s, now: ctx.date)
                         }
@@ -535,174 +507,29 @@ struct ContentView: View {
 
     private func modelListBlock(_ p: AutowakeStatus) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Model list").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            Text("Model list").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
             let recent = p.catalogChangedAt.map { Date().timeIntervalSince($0) < 7 * 86400 } ?? false
             if recent, let when = p.catalogChangedAt {
-                Text("Changed \(shortDate(when))").font(.system(size: 12))
-                ForEach(p.catalogRemoved, id: \.self) { Text("− \($0)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.orange) }
-                ForEach(p.catalogAdded, id: \.self) { Text("+ \($0)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.green) }
+                Text("Changed \(PoolFormatting.shortDate(when))").font(.system(size: 11))
+                ForEach(p.catalogRemoved, id: \.self) {
+                    Text("− \($0)").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.orange)
+                }
+                ForEach(p.catalogAdded, id: \.self) {
+                    Text("+ \($0)").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.green)
+                }
             } else {
                 let since = p.catalogChangedAt ?? p.catalogCheckedAt
                 Text("\(p.catalogCount ?? 0) models · " + (p.catalogChangedAt == nil
-                     ? "watching since \(since.map(shortDate) ?? "now")"
-                     : "unchanged since \(since.map(shortDate) ?? "")"))
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                     ? "watching since \(since.map(PoolFormatting.shortDate) ?? "now")"
+                     : "unchanged since \(since.map(PoolFormatting.shortDate) ?? "")"))
+                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func hhmm(_ d: Date) -> String { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: d) }
-    private func shortDate(_ d: Date) -> String { let f = DateFormatter(); f.dateFormat = "M/d HH:mm"; return f.string(from: d) }
-
-    private func usageBarRow(
-        title: String,
-        resetLabel: String?,
-        used: Int,
-        limit: Int,
-        progress: Double,
-        detail: String? = nil
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.primary)
-                    if let label = resetLabel {
-                        Text(label)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    } else if limit == 0 {
-                        Text("No data")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                Spacer()
-                if limit > 0 {
-                    Text("\(Int(progress * 100))% used")
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if limit > 0 {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(Color.primary.opacity(0.10))
-                            .frame(height: 8)
-
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(barColor(for: progress))
-                            .frame(width: max(8, geo.size.width * CGFloat(progress)), height: 8)
-                            .animation(.spring(response: 0.7, dampingFraction: 0.8), value: progress)
-                    }
-                }
-                .frame(height: 8)
-            } else {
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(Color.primary.opacity(0.10))
-                    .frame(height: 8)
-            }
-        }
-        .modifier(HoverDetail(detail: detail))
-    }
-
-    private func extraUsageRow(data: UsageData) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Monthly spend")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.primary)
-                    Text("\(Int(data.extraUsageSpent)) of \(Int(data.extraUsageLimit)) credits")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text("\(Int(data.extraUsagePercentage * 100))% used")
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
-            }
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color.primary.opacity(0.10))
-                        .frame(height: 8)
-
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(barColor(for: data.extraUsagePercentage))
-                        .frame(width: max(8, geo.size.width * CGFloat(data.extraUsagePercentage)), height: 8)
-                        .animation(.spring(response: 0.7, dampingFraction: 0.8), value: data.extraUsagePercentage)
-                }
-            }
-            .frame(height: 8)
-        }
-    }
-
-    private func routineRunsRow(data: UsageData) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Runs today")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.primary)
-                    Text("\(data.routineRunsRemaining) of \(data.routineRunsLimit) remaining")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text("\(data.routineRunsUsed)/\(data.routineRunsLimit)")
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
-            }
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color.primary.opacity(0.10))
-                        .frame(height: 8)
-
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(barColor(for: data.routineRunsPercentage))
-                        .frame(width: max(4, geo.size.width * CGFloat(data.routineRunsPercentage)), height: 8)
-                        .animation(.spring(response: 0.7, dampingFraction: 0.8), value: data.routineRunsPercentage)
-                }
-            }
-            .frame(height: 8)
-        }
-    }
-
-    private func barColor(for progress: Double) -> Color {
-        switch progress {
-        case 0.8...: return .red
-        case 0.5...: return .orange
-        default:     return .green
-        }
-    }
-
-    // MARK: - Rate limit card
-
-    private func rateLimitCard(_ data: UsageData) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: data.rateLimitStatus == "Limited" ? "bolt.slash.fill" : "bolt.fill")
-                .foregroundStyle(data.rateLimitStatus == "Limited" ? .orange : .green)
-                .font(.system(size: 13))
-            Text("Rate limit")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            Text(data.rateLimitStatus)
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                .foregroundStyle(data.rateLimitStatus == "Limited" ? .orange : .primary)
-            Spacer()
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(Color.primary.opacity(0.04))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+    private func resetDetail(_ date: Date?) -> String? {
+        date.map { "Reset: \(PoolFormatting.shortDate($0))" }
     }
 
     // MARK: - Footer
@@ -712,6 +539,10 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 1) {
                 if let data = service.usageData {
                     Text("Updated \(data.lastUpdatedFormatted)")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                } else if let agyDate = agy.usage?.lastUpdated {
+                    Text("Updated \(PoolFormatting.hhmm(agyDate))")
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
                 } else {
@@ -756,129 +587,5 @@ struct ContentView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-    }
-
-    // MARK: - Layouts A and B
-
-    private var summaries: [ProviderSummary] {
-        var list: [ProviderSummary] = []
-        let c = service.usageData
-        list.append(ProviderSummary(
-            id: "claude", name: "Claude",
-            session: c.map { $0.sessionPercentage }, weekly: c.map { $0.weeklyPercentage },
-            resetText: c?.sessionResetLabel, note: nil,
-            autowake: autowake.services["claude"]))
-        let g = agy.usage?.busiestGroup
-        list.append(ProviderSummary(
-            id: "antigravity", name: "Antigravity",
-            session: g?.fiveHour?.used, weekly: g?.weekly?.used,
-            resetText: g?.fiveHour?.sessionResetLabel,
-            note: g.map { $0.name.replacingOccurrences(of: " models", with: "", options: .caseInsensitive)
-                                 .replacingOccurrences(of: " Models", with: "") },
-            autowake: autowake.services["antigravity"]))
-        return list
-    }
-
-    private var tabsLayout: some View {
-        VStack(spacing: 12) {
-            // Drawn in SwiftUI (not NSSegmentedControl) so it matches the cards and renders in snapshots.
-            HStack(spacing: 2) {
-                ForEach([("overview", "Overview", nil), ("claude", "Claude", "claude"),
-                         ("antigravity", "Antigravity", "antigravity")] as [(String, String, String?)],
-                        id: \.0) { key, label, icon in
-                    Button {
-                        withAnimation(.easeOut(duration: 0.15)) { tab = key }
-                    } label: {
-                        HStack(spacing: 4) {
-                            if let icon, let img = ProviderIcon.brand(icon) {
-                                Image(nsImage: img).resizable().frame(width: 11, height: 11)
-                            }
-                            Text(label).font(.system(size: 11, weight: tab == key ? .semibold : .regular))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
-                        .background(RoundedRectangle(cornerRadius: 6)
-                            .fill(tab == key ? Color.primary.opacity(0.10) : .clear))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(2)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
-
-            switch tab {
-            case "claude":      barsSection
-            case "antigravity": antigravitySection
-            default:
-                ForEach(summaries) { s in
-                    CompactRow(summary: s)
-                        .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { tab = s.id } }
-                }
-            }
-        }
-    }
-
-    private var expandLayout: some View {
-        VStack(spacing: 10) {
-            ForEach(summaries) { s in
-                VStack(spacing: 8) {
-                    CompactRow(summary: s, expanded: expanded.contains(s.id))
-                        .onTapGesture {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                if expanded.contains(s.id) { expanded.remove(s.id) } else { expanded.insert(s.id) }
-                            }
-                        }
-                    if expanded.contains(s.id) {
-                        if s.id == "claude" { barsSection } else { antigravitySection }
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - Helpers
-
-    private func cardTitle(_ title: String, icon: String) -> some View {
-        HStack(spacing: 7) {
-            if let img = ProviderIcon.brand(icon) {
-                Image(nsImage: img)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 16, height: 16)
-            }
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.primary)
-        }
-        .padding(.bottom, 14)
-    }
-
-    /// Exact reset moment, shown on hover.
-    private func resetDetail(_ date: Date?) -> String? {
-        guard let date else { return nil }
-        let f = DateFormatter()
-        f.dateFormat = "EEE M/d HH:mm"
-        return "Resets at \(f.string(from: date))"
-    }
-
-}
-
-/// Hover highlight plus a tooltip with the exact numbers behind a row.
-private struct HoverDetail: ViewModifier {
-    let detail: String?
-    @State private var hovering = false
-
-    func body(content: Content) -> some View {
-        content
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Color.primary.opacity(hovering ? 0.06 : 0))
-            )
-            .padding(.horizontal, -6)
-            .onHover { hovering = $0 }
-            .help(detail ?? "")
     }
 }

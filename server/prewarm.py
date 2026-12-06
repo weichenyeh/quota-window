@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """prewarm — one command for the quota-window prewarm of Claude and Antigravity on the Mac mini.
 
-  prewarm status [--json]                       每家的開關、平日／週末時間、上次結果
-  prewarm on|off <service>                      開或關（關掉時排程照跑、不送請求、照樣回報 Kuma）
+  prewarm status [--json]                                  每家的開關、平日／週末時間、上次結果
+  prewarm on|off <service>                                 開或關（Antigravity 會同時設兩組 Daily）
+  prewarm group antigravity <Gemini|Claude> <daily|weekly> <on|off>
   prewarm set <service> <weekday HH:MM> <weekend HH:MM>
-  prewarm now <service>                         立刻預熱一次（關掉時也會送）
-  prewarm reset antigravity [on|off|cutoff HH:MM]  Antigravity 重置自動觸發設定
-  prewarm check                                 在登入階段檢查各家登入狀態（由 LaunchAgent 每 6 小時跑）
-  prewarm doctor                                這台 server 還缺什麼
-  prewarm install-check-agent                   安裝上面那個 LaunchAgent
+  prewarm now <service> [Gemini|Claude]                    立刻預熱一次（關掉時也會送）
+  prewarm check                                            在登入階段檢查各家登入狀態（由 LaunchAgent 每 6 小時跑）
+  prewarm doctor                                           這台 server 還缺什麼
+  prewarm install-check-agent                              安裝上面那個 LaunchAgent
 
 service: claude | antigravity
 
@@ -99,6 +99,13 @@ def set_enabled(svc, on):
     else:
         path = s["config"]
         cfg = json.loads(path.read_text()) if path.exists() else {}
+        groups = cfg.get("groups") if isinstance(cfg.get("groups"), dict) else {
+            "Gemini": {"daily": False, "weekly": True},
+            "Claude": {"daily": bool(cfg.get("enabled", True)), "weekly": False},
+        }
+        for name in ("Gemini", "Claude"):
+            groups.setdefault(name, {})["daily"] = bool(on)
+        cfg["groups"] = groups
         cfg["enabled"] = bool(on)
         write_private(path, json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
 
@@ -182,8 +189,10 @@ def service_status(svc):
             "last": last, "last_manual": own.get("last_once"),
             "models": (last or {}).get("models") or (own.get("last_once") or {}).get("models"),
             "catalog": own.get("catalog")}
-    if "reset_watch" in own:
-        data["reset_watch"] = own["reset_watch"]
+    if "groups" in own:
+        data["groups"] = own["groups"]
+    if "watch" in own:
+        data["watch"] = own["watch"]
     return data
 
 
@@ -292,21 +301,20 @@ def doctor():
                                 capture_output=True).returncode == 0
         add("排程已載入：" + label, loaded,
             "prewarm install-check-agent" if label == CHECK_LABEL else "在 repo 執行 ./install.sh server")
-    rw = service_status("antigravity").get("reset_watch") or {}
-    if rw.get("enabled", True):
-        import datetime as dt
-        last_ok = rw.get("last_ok_poll")
-        last_err = rw.get("last_error")
-        poll_ok = False
-        if last_ok:
-            try:
-                iso = last_ok[:-1] + "+00:00" if last_ok.endswith("Z") else last_ok
-                age = (dt.datetime.now().astimezone() - dt.datetime.fromisoformat(iso)).total_seconds()
-                poll_ok = age <= 3600
-            except ValueError:
-                poll_ok = False
-        add("Antigravity 重置偵測最近一次成功輪詢（%s）" % (last_ok or "尚無"),
-            poll_ok, last_err or "檢查 ~/.agy-autowake/watch.log 與登入狀態")
+    w = service_status("antigravity").get("watch") or {}
+    import datetime as dt
+    last_ok = w.get("last_ok_poll")
+    last_err = w.get("last_error")
+    poll_ok = False
+    if last_ok:
+        try:
+            iso = last_ok[:-1] + "+00:00" if last_ok.endswith("Z") else last_ok
+            age = (dt.datetime.now().astimezone() - dt.datetime.fromisoformat(iso)).total_seconds()
+            poll_ok = age <= 3600
+        except ValueError:
+            poll_ok = False
+    add("Antigravity 額度輪詢最近一次成功（%s）" % (last_ok or "尚無"),
+        poll_ok, last_err or "檢查 ~/.agy-autowake/watch.log 與登入狀態")
     for svc in ("claude", "antigravity", "codex"):
         a = auth_state(svc)
         hint = {"needs_sign_in": "螢幕分享進 Mac mini，在終端機重新登入 " + svc,
@@ -320,10 +328,14 @@ def doctor():
     return 0 if not missing else 1
 
 
-def now(svc):
+def now(svc, extra=()):
     s = SERVICES[svc]
+    if svc == "antigravity":
+        return subprocess.run(s["run"] + list(extra)).returncode
+    if extra:
+        raise SystemExit(svc + " 不支援指定群組")
     if not get_enabled(svc):
-        # Both runners skip while switched off; turn it on just for this one run.
+        # Claude runner skips while switched off; turn it on just for this one run.
         set_enabled(svc, True)
         try:
             return subprocess.run(s["run"]).returncode
@@ -332,27 +344,21 @@ def now(svc):
     return subprocess.run(s["run"]).returncode
 
 
-def reset_watch(svc, args):
+def set_group(svc, args):
     if svc != "antigravity":
-        raise SystemExit("目前僅 antigravity 支援 reset 設定")
-    cmd = [PY, str(HOME / ".agy-autowake/bin/agy_autowake.py"), "reset", *args]
+        raise SystemExit("目前僅 antigravity 支援 group 設定")
+    cmd = [PY, str(HOME / ".agy-autowake/bin/agy_autowake.py"), "group", *args]
     return subprocess.run(cmd).returncode
 
 
 def main():
-    raw_argv = sys.argv[1:]
-    if len(raw_argv) >= 2 and raw_argv[0] in ("agy", "antigravity") and raw_argv[1] == "reset":
-        raw_argv = ["reset", "antigravity", *raw_argv[2:]]
-    elif len(raw_argv) >= 2 and raw_argv[0] == "reset" and raw_argv[1] == "agy":
-        raw_argv = ["reset", "antigravity", *raw_argv[2:]]
-
     ap = argparse.ArgumentParser(description="Quota-window prewarm for Claude and Antigravity")
-    ap.add_argument("action", choices=("status", "on", "off", "set", "now", "reset", "check", "doctor",
+    ap.add_argument("action", choices=("status", "on", "off", "set", "now", "group", "check", "doctor",
                                        "install-check-agent"))
     ap.add_argument("service", nargs="?", choices=tuple(SERVICES))
     ap.add_argument("times", nargs="*")
     ap.add_argument("--json", action="store_true")
-    a = ap.parse_args(raw_argv)
+    a = ap.parse_args()
 
     if a.action == "check":
         return check()
@@ -370,18 +376,24 @@ def main():
                 print("%-12s %s  平日 %s  週末 %s  上次 %s %s  登入 %s" % (
                     svc, "開" if d["enabled"] else "關", d["weekday"], d["weekend"],
                     last.get("time", "-"), last.get("outcome", ""), d["auth"]["state"]))
-                rw = d.get("reset_watch")
-                if rw:
-                    pending = "、".join(rw.get("pending") or {}) or "無"
-                    err = "  錯誤=" + rw["last_error"] if rw.get("last_error") else ""
-                    print("  重置偵測 %s  截止 %s  待觸發 %s  上次輪詢 %s%s" % (
-                        "開" if rw.get("enabled") else "關",
-                        rw.get("cutoff", "-"), pending, rw.get("last_poll") or "-", err))
+                groups = d.get("groups")
+                if groups:
+                    parts = []
+                    for g in ("Gemini", "Claude"):
+                        gd = groups.get(g) or {}
+                        pend = gd.get("pending")
+                        p_str = " 待接續" if pend else ""
+                        parts.append("%s(Daily %s, Weekly %s%s)" % (
+                            g, "開" if gd.get("daily") else "關",
+                            "開" if gd.get("weekly") else "關", p_str))
+                    w = d.get("watch") or {}
+                    err = "  錯誤=" + w["last_error"] if w.get("last_error") else ""
+                    print("  " + " · ".join(parts) + "  上次輪詢 " + (w.get("last_poll") or "-") + err)
         return 0
     if not a.service:
         ap.error("要指定 service：claude 或 antigravity")
-    if a.action == "reset":
-        return reset_watch(a.service, a.times)
+    if a.action == "group":
+        return set_group(a.service, a.times)
     if a.action in ("on", "off"):
         set_enabled(a.service, a.action == "on")
         remember(a.service, enabled=(a.action == "on"))
@@ -393,7 +405,7 @@ def main():
         write_schedule(a.service, a.times[0], a.times[1])
         print(a.service, "排程：平日 %s、週末 %s" % tuple(a.times))
         return 0
-    return now(a.service)
+    return now(a.service, a.times)
 
 
 if __name__ == "__main__":
