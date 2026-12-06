@@ -14,8 +14,9 @@ on a schedule so the reset lands where your working hours need it.
 
 The app never sends a model request. It reads quota with read-only calls
 (claude.ai usage API, `agy -p /usage`) and asks the server over SSH
-(`prewarm status|on|off|set|now`). The server is the only place that schedules or
-sends anything.
+(`prewarm status|on|off|set|now|group`). Antigravity keeps per-group `Daily` and
+`Weekly` switches (`Gemini` and `Claude`) plus 15-minute `history` logging. The
+server is the only place that schedules or sends anything.
 
 ```
 app/      menu bar app (Swift, builds with Xcode Command Line Tools: app/scripts/build.sh)
