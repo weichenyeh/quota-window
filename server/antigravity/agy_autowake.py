@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""在 Mac mini 定時呼叫 Antigravity CLI，提早啟動五小時訂閱用量視窗，並輪詢重置事件。
+"""在 Mac mini 定時呼叫 Antigravity CLI，依額度群組管理五小時預熱與每週視窗接續，並記錄額度歷史。
 
-``install`` 安裝每日與重置偵測 LaunchAgent；``time HH:MM`` 改每日時間；
-``once HH:MM`` 今天額外執行一次；``ping`` 立即於前景執行一次（不送 Kuma）；
-``watch`` 輪詢 ``agy -p /usage`` 並於偵測到臨時重置時依時段自動預熱；
-``reset on|off|cutoff HH:MM`` 管理重置自動觸發；
+``install`` 安裝每日與每 15 分鐘額度輪詢 LaunchAgent；``time HH:MM`` 改每日時間；
+``group <Gemini|Claude> <daily|weekly> <on|off>`` 設定單一群組的每日預熱或週視窗接續；
+``once HH:MM`` 今天額外執行一次；``ping [Gemini|Claude]`` 立即於前景執行一次（不送 Kuma）；
+``watch`` 輪詢 ``agy -p /usage``、寫入歷史並依群組狀態自動接續週視窗；
+``history [--days N]`` 檢視重置時間變化與未使用時順延紀錄；
 ``status`` 讀排程及上次結果，``status --json`` 是同一份現況給程式讀的版本。
 """
 
@@ -42,6 +43,7 @@ RESET_RESULT = ROOT / "last-reset.json"
 WATCH_STATE = ROOT / "watch-state.json"
 WATCH_RESULT = ROOT / "last-watch.json"
 WATCH_EVENTS = ROOT / "watch-events.jsonl"
+USAGE_HISTORY = ROOT / "usage-history.jsonl"
 RUNS = ROOT / "runs"
 LOCAL_ENV = ROOT / "local.env"
 LOG = ROOT / "run.log"
@@ -56,6 +58,7 @@ AGY = Path.home() / ".local" / "bin" / "agy"
 # 家族排序：Gemini 以 hydrogen 最輕；Claude 與 GPT 群組優先挑 GPT-OSS（若清單上架），
 # 其次 haiku／sonnet／gpt／opus。首次切到 GPT-OSS 時須人工比對預熱前後 `agy -p /usage` 的
 # `Claude and GPT models` 剩餘 % 與重置時間，確認確實消耗同一額度池。
+GROUP_NAMES = ("Gemini", "Claude")
 GROUP_RULES = [
     ("Gemini", ("gemini-",), ("orchestrator",), ("hydrogen", "flash", "carbon", "neon", "argon")),
     ("Claude", ("claude-", "gpt-"), (), ("gpt-oss", "haiku", "sonnet", "gpt", "opus")),
@@ -67,8 +70,10 @@ MODELS = [("Gemini", "gemini-4-hydrogen-low"),
 MODEL = ", ".join(m for _, m in MODELS)
 PROMPT = "Reply with exactly OK. Do not use tools."
 DEFAULT_DAILY_TIME = "06:00"
-DEFAULT_RESET_CUTOFF = "21:00"
 WATCH_INTERVAL = 900
+USAGE_HISTORY_MAX_BYTES = 2 * 1024 * 1024
+USAGE_HISTORY_KEEP_DAYS = 30
+RETRY_GUARD_SECONDS = 3600
 USAGE_GROUP_MAP = {
     "Gemini Models": "Gemini",
     "Claude and GPT models": "Claude",
@@ -114,31 +119,61 @@ def update_config(**fields):
     return cfg
 
 
+def normalize_group(name):
+    key = (name or "").strip().lower()
+    for g in GROUP_NAMES:
+        if g.lower() == key:
+            return g
+    raise ValueError("群組必須是 Gemini 或 Claude：" + str(name))
+
+
+def _migrated_groups(cfg):
+    raw = cfg.get("groups")
+    if isinstance(raw, dict):
+        g = raw.get("Gemini") if isinstance(raw.get("Gemini"), dict) else {}
+        c = raw.get("Claude") if isinstance(raw.get("Claude"), dict) else {}
+        return {
+            "Gemini": {"daily": bool(g.get("daily", False)), "weekly": bool(g.get("weekly", True))},
+            "Claude": {"daily": bool(c.get("daily", True)), "weekly": bool(c.get("weekly", False))},
+        }, False
+    old_enabled = bool(cfg.get("enabled", True))
+    return {
+        "Gemini": {"daily": False, "weekly": True},
+        "Claude": {"daily": old_enabled, "weekly": False},
+    }, True
+
+
+def ensure_config_migrated():
+    cfg = read_config()
+    groups, changed = _migrated_groups(cfg)
+    any_daily = any(v["daily"] for v in groups.values())
+    if changed or cfg.get("enabled") != any_daily:
+        cfg["groups"] = groups
+        cfg["enabled"] = any_daily
+        secure_json(CONFIG, cfg)
+    return groups
+
+
+def group_flags():
+    """回傳各群組的 daily / weekly 開關；舊設定自動以相容規則遷移。"""
+    groups, _ = _migrated_groups(read_config())
+    return groups
+
+
+def set_group_flag(group, kind, on):
+    canonical = normalize_group(group)
+    k = (kind or "").strip().lower()
+    if k not in ("daily", "weekly"):
+        raise ValueError("開關類型必須是 daily 或 weekly：" + str(kind))
+    flags = group_flags()
+    flags[canonical][k] = bool(on)
+    update_config(groups=flags, enabled=any(v["daily"] for v in flags.values()))
+    return canonical, k, bool(on)
+
+
 def enabled():
-    """預熱開關，由 prewarm 指令寫入 config.json；關掉時排程照跑、不送請求、照樣回報 Kuma。"""
-    return read_config().get("enabled", True)
-
-
-def reset_watch_enabled():
-    """重置偵測開關（預設開啟），獨立於每日預熱開關。"""
-    return read_config().get("reset_watch", True)
-
-
-def reset_cutoff():
-    value = read_config().get("reset_cutoff", DEFAULT_RESET_CUTOFF)
-    hour, minute = parse_time(value)
-    return "%02d:%02d" % (hour, minute)
-
-
-def set_reset_watch(on):
-    update_config(reset_watch=bool(on))
-
-
-def set_reset_cutoff(value):
-    hour, minute = parse_time(value)
-    formatted = "%02d:%02d" % (hour, minute)
-    update_config(reset_cutoff=formatted)
-    return formatted
+    """任一群組開啟每日預熱即回傳 True，供相容層讀取。"""
+    return any(v["daily"] for v in group_flags().values())
 
 
 def schedule_times(interval):
@@ -289,41 +324,35 @@ def detect(prev, cur, now):
     return detections
 
 
-def _day_bounds(day, tz, weekday_slot, weekend_slot, cutoff_str):
+def slot_for(day, tz, weekday_slot=None, weekend_slot=None):
+    if weekday_slot is None or weekend_slot is None:
+        w_slot, e_slot = slot_times()
+        weekday_slot = weekday_slot or w_slot
+        weekend_slot = weekend_slot or e_slot
     slot_str = weekday_slot if day.weekday() < 5 else weekend_slot
     sh, sm = parse_time(slot_str)
-    ch, cm = parse_time(cutoff_str)
-    slot_dt = dt.datetime(day.year, day.month, day.day, sh, sm, tzinfo=tz)
-    cutoff_dt = dt.datetime(day.year, day.month, day.day, ch, cm, tzinfo=tz)
-    return slot_dt, max(cutoff_dt, slot_dt)
+    return dt.datetime(day.year, day.month, day.day, sh, sm, tzinfo=tz)
 
 
-def is_due(now, weekday_slot=None, weekend_slot=None, cutoff_str=None):
+def _blocking_slot(now, weekday_slot=None, weekend_slot=None):
+    """若 now 落在某日排程時間前 5 小時內 [slot-5h, slot)，回傳該 slot，否則回傳 None。"""
     if weekday_slot is None or weekend_slot is None:
         w_slot, e_slot = slot_times()
         weekday_slot = weekday_slot or w_slot
         weekend_slot = weekend_slot or e_slot
-    cutoff_str = cutoff_str or reset_cutoff()
-    slot_dt, eff_cutoff = _day_bounds(now.date(), now.tzinfo, weekday_slot, weekend_slot, cutoff_str)
-    return slot_dt <= now < eff_cutoff
-
-
-def next_allowed(now, weekday_slot=None, weekend_slot=None, cutoff_str=None):
-    if weekday_slot is None or weekend_slot is None:
-        w_slot, e_slot = slot_times()
-        weekday_slot = weekday_slot or w_slot
-        weekend_slot = weekend_slot or e_slot
-    cutoff_str = cutoff_str or reset_cutoff()
-    for offset in range(8):
-        day = now.date() + dt.timedelta(days=offset)
-        slot_dt, eff_cutoff = _day_bounds(day, now.tzinfo, weekday_slot, weekend_slot, cutoff_str)
-        if slot_dt >= eff_cutoff:
-            continue
-        if now < slot_dt:
+    for offset in (0, 1):
+        slot_dt = slot_for(now.date() + dt.timedelta(days=offset), now.tzinfo, weekday_slot, weekend_slot)
+        if slot_dt - dt.timedelta(hours=5) <= now < slot_dt:
             return slot_dt
-        if slot_dt <= now < eff_cutoff:
-            return now
     return None
+
+
+def weekly_due(now, weekday_slot=None, weekend_slot=None):
+    return _blocking_slot(now, weekday_slot, weekend_slot) is None
+
+
+def weekly_next_allowed(now, weekday_slot=None, weekend_slot=None):
+    return _blocking_slot(now, weekday_slot, weekend_slot) or now
 
 
 def agy_env():
@@ -487,19 +516,23 @@ def error_detail(payload, stderr):
 
 
 def _load_watch_state_unlocked():
+    empty = {"snapshot": {}, "pending": {}, "last_ok_poll": None,
+             "last_attempt": {}, "last_fire": {}}
     if not WATCH_STATE.exists():
-        return {"snapshot": {}, "pending": {}, "last_ok_poll": None}
+        return empty
     try:
         data = json.loads(WATCH_STATE.read_text())
         if not isinstance(data, dict):
-            return {"snapshot": {}, "pending": {}, "last_ok_poll": None}
+            return empty
         return {
             "snapshot": data.get("snapshot") or {},
             "pending": dict(data.get("pending") or {}),
             "last_ok_poll": data.get("last_ok_poll"),
+            "last_attempt": dict(data.get("last_attempt") or {}),
+            "last_fire": dict(data.get("last_fire") or {}),
         }
     except (ValueError, OSError):
-        return {"snapshot": {}, "pending": {}, "last_ok_poll": None}
+        return empty
 
 
 def _mutate_watch_state(fn):
@@ -523,47 +556,71 @@ def _clear_pending(groups, clear_all=False):
     _mutate_watch_state(_do)
 
 
-def _append_watch_event(event):
+def _append_jsonl(path, obj):
     ROOT.mkdir(mode=0o700, exist_ok=True)
-    fd = os.open(str(WATCH_EVENTS), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a") as fh:
-        fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+        fh.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
 
-def _check_daily_pending():
-    """每日預熱關閉時，檢查是否有到時應觸發且尚未使用（five==100）的重置待觸發群組。"""
-    if not reset_watch_enabled():
-        return []
-    pending = _load_watch_state_unlocked().get("pending") or {}
-    if not pending:
-        return []
-    now_dt = dt.datetime.now().astimezone()
-    if not is_due(now_dt):
-        return []
-    due = list(pending.keys())
-    if AGY.is_file():
-        work = ROOT / "work"
-        work.mkdir(mode=0o700, exist_ok=True)
-        try:
-            cur = read_usage(agy_env(), work)
-        except Exception:
-            return due
-        skipped = [g for g in due if (cur.get(g) or {}).get("five") is not None and cur[g]["five"] < 100]
-        if skipped:
-            _clear_pending(skipped)
-            due = [g for g in due if g not in set(skipped)]
-    return due
+def _append_usage_history(polled_at, cur, now_dt):
+    entry = {"t": polled_at}
+    for group, info in (cur or {}).items():
+        entry[group] = {
+            "w": info.get("weekly"),
+            "wr": info["weekly_reset"].isoformat() if info.get("weekly_reset") else None,
+            "f": info.get("five"),
+            "fr": info["five_reset"].isoformat() if info.get("five_reset") else None,
+        }
+    _append_jsonl(USAGE_HISTORY, entry)
+    try:
+        if USAGE_HISTORY.stat().st_size > USAGE_HISTORY_MAX_BYTES:
+            cutoff = now_dt - dt.timedelta(days=USAGE_HISTORY_KEEP_DAYS)
+            kept = []
+            for ln in USAGE_HISTORY.read_text().splitlines():
+                if not ln.strip():
+                    continue
+                try:
+                    row = json.loads(ln)
+                    if parse_iso_dt(row["t"]) >= cutoff:
+                        kept.append(ln)
+                except (ValueError, KeyError):
+                    continue
+            tmp = USAGE_HISTORY.with_name(USAGE_HISTORY.name + "." + str(os.getpid()) + ".tmp")
+            with tmp.open("w") as fh:
+                os.fchmod(fh.fileno(), 0o600)
+                if kept:
+                    fh.write("\n".join(kept) + "\n")
+            tmp.replace(USAGE_HISTORY)
+    except OSError:
+        pass
+
+
+def daily_target_groups(now_dt, flags=None, pending=None, cur=None):
+    """決定每日排程該送請求的群組：Daily 開啟者，加上此時到期的 Weekly 待接續群組。"""
+    flags = flags if flags is not None else group_flags()
+    pending = pending if pending is not None else {}
+    targets = [g for g in GROUP_NAMES if flags.get(g, {}).get("daily")]
+    if not weekly_due(now_dt):
+        return targets
+    for g in pending:
+        if g in targets:
+            continue
+        if not flags.get(g, {}).get("weekly"):
+            continue
+        if cur is not None:
+            g_cur = cur.get(g) or {}
+            if g_cur.get("five") is not None and g_cur["five"] < 100:
+                continue
+        targets.append(g)
+    return targets
 
 
 def watch(dry_run=False, usage_file=None, now=None):
-    """輪詢 Antigravity 用量、偵測非自然重置並在允許時段自動預熱。"""
+    """輪詢 Antigravity 用量、記錄歷史並依群組開關自動接續每週視窗。"""
     ROOT.mkdir(mode=0o700, exist_ok=True)
     now_dt = parse_iso_dt(now) if now else dt.datetime.now().astimezone()
     polled_at = now_dt.isoformat(timespec="seconds")
-
-    if not reset_watch_enabled():
-        secure_json(WATCH_RESULT, {"polled_at": polled_at, "disabled": True, "error": None})
-        return 0
 
     try:
         if usage_file:
@@ -583,43 +640,77 @@ def watch(dry_run=False, usage_file=None, now=None):
         })
         return 0
 
+    _append_usage_history(polled_at, cur, now_dt)
+
+    flags = ensure_config_migrated() if CONFIG.exists() else group_flags()
     w_slot, e_slot = slot_times()
-    cutoff_str = reset_cutoff()
-    next_dt = next_allowed(now_dt, w_slot, e_slot, cutoff_str)
+    next_dt = weekly_next_allowed(now_dt, w_slot, e_slot)
     next_iso = next_dt.isoformat(timespec="seconds") if next_dt else None
-    due_window = is_due(now_dt, w_slot, e_slot, cutoff_str)
+    is_weekly_due = weekly_due(now_dt, w_slot, e_slot)
 
     def _update(state):
         prev = deserialize_usage(state.get("snapshot"))
         pending = state.setdefault("pending", {})
+        last_attempt = state.setdefault("last_attempt", {})
+        last_fire = state.setdefault("last_fire", {})
         detections = detect(prev, cur, now_dt)
         cur_serial = serialize_usage(cur)
         prev_serial = serialize_usage(prev)
+
         for group, kind in detections:
-            pending[group] = {
-                "detected_at": polled_at,
-                "kind": kind,
-                "next_allowed_at": next_iso,
-            }
-            _append_watch_event({
+            acted = bool(flags.get(group, {}).get("weekly"))
+            _append_jsonl(WATCH_EVENTS, {
                 "time": polled_at,
                 "group": group,
                 "kind": kind,
+                "acted": acted,
                 "prev": prev_serial.get(group),
                 "cur": cur_serial.get(group),
-                "next_allowed_at": next_iso,
+                "next_allowed_at": next_iso if acted else None,
             })
-        for entry in pending.values():
-            entry["next_allowed_at"] = next_iso
+            if acted:
+                pending[group] = {
+                    "detected_at": polled_at,
+                    "kind": kind,
+                    "next_allowed_at": next_iso,
+                }
+
+        for group, info in cur.items():
+            if flags.get(group, {}).get("weekly") and info.get("weekly_reset") is None:
+                if group not in pending:
+                    pending[group] = {
+                        "detected_at": polled_at,
+                        "kind": "not_running",
+                        "next_allowed_at": next_iso,
+                    }
 
         skipped = {}
         for group in list(pending):
+            if not flags.get(group, {}).get("weekly"):
+                skipped[group] = "weekly_disabled"
+                pending.pop(group)
+                continue
             g_cur = cur.get(group)
             if g_cur is not None and g_cur.get("five") is not None and g_cur["five"] < 100:
                 skipped[group] = "five_hour_remaining=" + str(g_cur["five"]) + "% (<100%)"
                 pending.pop(group)
+                continue
+            pending[group]["next_allowed_at"] = next_iso
 
-        due = list(pending.keys()) if due_window else []
+        due = []
+        if is_weekly_due:
+            for group in list(pending):
+                prev_try = last_attempt.get(group)
+                prev_ok = (last_fire.get(group) or {}).get("ok")
+                if prev_try and prev_ok is False:
+                    try:
+                        if (now_dt - parse_iso_dt(prev_try)).total_seconds() < RETRY_GUARD_SECONDS:
+                            skipped[group] = "retry_guard (<60m)"
+                            continue
+                    except ValueError:
+                        pass
+                due.append(group)
+
         state["snapshot"] = cur_serial
         state["last_ok_poll"] = polled_at
         return detections, skipped, due, dict(pending), cur_serial
@@ -636,22 +727,46 @@ def watch(dry_run=False, usage_file=None, now=None):
             for g in fired:
                 pending_after.pop(g, None)
         else:
-            run(kind="reset", groups=fired)
+            def _mark_attempt(state):
+                la = state.setdefault("last_attempt", {})
+                for g in fired:
+                    la[g] = polled_at
+            _mutate_watch_state(_mark_attempt)
+
+            rc = run(kind="reset", groups=fired)
+            rr = {}
             if RESET_RESULT.exists():
                 try:
                     rr = json.loads(RESET_RESULT.read_text())
                     run_outcome = {"ok": rr.get("ok"), "detail": rr.get("detail"), "time": rr.get("time")}
                 except (ValueError, OSError):
-                    pass
-            _clear_pending(fired)
-            for g in fired:
+                    rr = {}
+            group_results = {r["group"]: r for r in (rr.get("groups") or []) if "group" in r}
+            succeeded = []
+            def _record_fire(state):
+                lf = state.setdefault("last_fire", {})
+                pend = state.setdefault("pending", {})
+                for g in fired:
+                    gr = group_results.get(g)
+                    g_ok = bool(gr["ok"]) if gr is not None else (rc == 0)
+                    lf[g] = {
+                        "time": rr.get("time") or polled_at,
+                        "ok": g_ok,
+                        "detail": (gr or {}).get("detail") or rr.get("detail", ""),
+                    }
+                    if g_ok:
+                        pend.pop(g, None)
+                        succeeded.append(g)
+            _mutate_watch_state(_record_fire)
+            for g in succeeded:
                 pending_after.pop(g, None)
 
     report = {
         "polled_at": polled_at,
         "last_ok_poll": polled_at,
         "groups": cur_serial,
-        "detections": [{"group": g, "kind": k} for g, k in detections],
+        "detections": [{"group": g, "kind": k, "acted": bool(flags.get(g, {}).get("weekly"))}
+                       for g, k in detections],
         "pending": pending_after,
         "fired": fired,
         "skipped": skipped,
@@ -700,13 +815,38 @@ def run(kind="daily", groups=None, note=None):
             except BlockingIOError:
                 return finish(False, "已有一次 Antigravity 請求正在執行", "lock")
 
-            if kind == "daily" and groups is None and not enabled():
-                due = _check_daily_pending()
-                if not due:
+            if kind == "daily" and groups is None:
+                flags = ensure_config_migrated() if CONFIG.exists() else group_flags()
+                pending = _load_watch_state_unlocked().get("pending") or {}
+                now_dt = dt.datetime.now().astimezone()
+                cur_usage = None
+                daily_on = {g for g in GROUP_NAMES if flags.get(g, {}).get("daily")}
+                need_usage = any(
+                    g not in daily_on and flags.get(g, {}).get("weekly")
+                    for g in pending
+                ) and weekly_due(now_dt)
+                if need_usage and AGY.is_file():
+                    wdir = ROOT / "work"
+                    wdir.mkdir(mode=0o700, exist_ok=True)
+                    try:
+                        cur_usage = read_usage(agy_env(), wdir)
+                        used_groups = [
+                            g for g in pending
+                            if (cur_usage.get(g) or {}).get("five") is not None and cur_usage[g]["five"] < 100
+                        ]
+                        if used_groups:
+                            _clear_pending(used_groups)
+                            for g in used_groups:
+                                pending.pop(g, None)
+                    except Exception:
+                        cur_usage = None
+                targets = daily_target_groups(now_dt, flags, pending, cur_usage)
+                if not targets:
                     return finish(True, "預熱已關閉，沒有送出請求", "disabled", disabled=True)
-                groups = due
-                note = "reset pending"
-                state["note"] = note
+                groups = targets
+                if not daily_on:
+                    note = "weekly pending"
+                    state["note"] = note
 
             record("preflight")
             if not AGY.is_file():
@@ -785,7 +925,7 @@ def run(kind="daily", groups=None, note=None):
             ok = all(r["ok"] for r in results)
             succeeded = [r["group"] for r in results if r["ok"]]
             if succeeded:
-                _clear_pending(succeeded, clear_all=(kind == "daily" and enabled() and ok))
+                _clear_pending(succeeded)
             if ok:
                 suffix = "；" + note if note else ""
                 detail = "Antigravity 回覆 OK（" + "、".join(r["group"] for r in results) + suffix + "）"
@@ -823,6 +963,7 @@ def install(new_time=None):
     chosen = new_time or daily_time()
     hour, minute = parse_time(chosen)
     ROOT.mkdir(mode=0o700, exist_ok=True)
+    ensure_config_migrated()
     INSTALLED.parent.mkdir(mode=0o700, exist_ok=True)
     if Path(__file__).resolve() != INSTALLED.resolve():
         shutil.copy2(Path(__file__).resolve(), INSTALLED)
@@ -943,16 +1084,23 @@ def _summarize_result(path):
     }
 
 
-def _last_watch_event():
+def _last_watch_events_by_group():
+    by_group = {}
     if not WATCH_EVENTS.exists():
-        return None
+        return by_group
     try:
-        lines = [ln for ln in WATCH_EVENTS.read_text().splitlines() if ln.strip()]
-        if not lines:
-            return None
-        return json.loads(lines[-1])
-    except (ValueError, OSError):
-        return None
+        for ln in WATCH_EVENTS.read_text().splitlines():
+            if not ln.strip():
+                continue
+            try:
+                ev = json.loads(ln)
+                if ev.get("group"):
+                    by_group[ev["group"]] = ev
+            except ValueError:
+                continue
+    except OSError:
+        pass
+    return by_group
 
 
 def _agent_loaded(label):
@@ -963,9 +1111,11 @@ def _agent_loaded(label):
 
 def status_data():
     """現況的機器可讀版本，給 vault 的 facts.py 取用；欄位只增不改名。"""
+    flags = group_flags()
     data = {"service": "antigravity", "installed": PLIST.exists(), "daily_time": None,
             "loaded": False, "once_scheduled": None, "kuma_configured": bool(push_url()),
-            "last_daily": None, "last_once": None, "last_reset": None, "enabled": enabled()}
+            "last_daily": None, "last_once": None, "last_reset": None,
+            "enabled": any(v["daily"] for v in flags.values())}
     if PLIST.exists():
         interval = plistlib.loads(PLIST.read_bytes())["StartCalendarInterval"]
         weekday, weekend = schedule_times(interval)
@@ -995,57 +1145,59 @@ def status_data():
         except (ValueError, OSError):
             last_watch = {}
     watch_state = _load_watch_state_unlocked()
-    data["reset_watch"] = {
-        "enabled": reset_watch_enabled(),
-        "cutoff": reset_cutoff(),
+    pending_map = watch_state.get("pending") or {}
+    last_fire_map = watch_state.get("last_fire") or {}
+    last_det_map = _last_watch_events_by_group()
+
+    groups_out = {}
+    for g in GROUP_NAMES:
+        gf = flags[g]
+        groups_out[g] = {
+            "daily": gf["daily"],
+            "weekly": gf["weekly"],
+            "pending": pending_map.get(g),
+            "last_detection": last_det_map.get(g),
+            "last_fire": last_fire_map.get(g),
+        }
+    data["groups"] = groups_out
+    data["watch"] = {
         "last_poll": last_watch.get("polled_at"),
         "last_ok_poll": last_watch.get("last_ok_poll") or watch_state.get("last_ok_poll"),
         "last_error": last_watch.get("error"),
-        "pending": watch_state.get("pending") or {},
-        "last_detection": _last_watch_event(),
-        "watch_agent_loaded": _agent_loaded(WATCH_LABEL),
+        "agent_loaded": _agent_loaded(WATCH_LABEL),
     }
     return data
 
 
 def status():
+    st = status_data()
     print("排程：" + (str(PLIST) if PLIST.exists() else "尚未安裝"))
     if PLIST.exists():
         data = plistlib.loads(PLIST.read_bytes())
         weekday, weekend = schedule_times(data["StartCalendarInterval"])
-        print("觸發：平日 %s、週末 %s（機器當地時間）；預熱%s" %
-              (weekday, weekend, "開啟" if enabled() else "關閉"))
-        print("launchd：" + ("已載入" if _agent_loaded(LABEL) else "未載入"))
+        print("觸發：平日 %s、週末 %s（機器當地時間）" % (weekday, weekend))
+        print("launchd：" + ("已載入" if st["loaded"] else "未載入"))
     if ONCE_PLIST.exists():
         interval = plistlib.loads(ONCE_PLIST.read_bytes())["StartCalendarInterval"]
         print("單次：%02d-%02d %02d:%02d" %
               (interval["Month"], interval["Day"], interval["Hour"], interval["Minute"]))
     print("Kuma Push：" + ("已設定" if push_url() else "未設定"))
-    rw = status_data()["reset_watch"]
-    rw_parts = [
-        "開啟" if rw["enabled"] else "關閉",
-        "截止 " + rw["cutoff"],
-        "偵測排程" + ("已載入" if rw["watch_agent_loaded"] else "未載入"),
-    ]
-    if rw["last_poll"]:
-        rw_parts.append("上次輪詢 " + rw["last_poll"])
-    if rw["last_error"]:
-        rw_parts.append("錯誤=" + rw["last_error"])
-    if rw["pending"]:
-        pending_desc = "、".join(
-            f"{g}({v.get('kind')}, 預計 {v.get('next_allowed_at')})"
-            for g, v in rw["pending"].items()
-        )
-        rw_parts.append("待觸發 " + pending_desc)
-    else:
-        rw_parts.append("待觸發 無")
-    print("重置偵測：" + "｜".join(rw_parts))
-    if rw["last_detection"]:
-        ld = rw["last_detection"]
-        print("  上次偵測：%s %s（%s）" % (ld.get("time"), ld.get("group"), ld.get("kind")))
-    for name, path in (("每日", DAILY_RESULT), ("單次", ONCE_RESULT), ("重置觸發", RESET_RESULT)):
+    for g in GROUP_NAMES:
+        gd = st["groups"][g]
+        pend = gd.get("pending")
+        pend_str = ("%s（%s）" % (pend.get("next_allowed_at") or "待命", pend.get("kind") or "")) if pend else "無"
+        print("%-6s  Daily %s  Weekly %s  待接續 %s" % (
+            g, "開" if gd["daily"] else "關", "開" if gd["weekly"] else "關", pend_str))
+    w = st["watch"]
+    w_parts = ["已載入" if w["agent_loaded"] else "未載入"]
+    if w["last_poll"]:
+        w_parts.append("上次輪詢 " + w["last_poll"])
+    if w["last_error"]:
+        w_parts.append("錯誤=" + w["last_error"])
+    print("額度輪詢：" + "｜".join(w_parts))
+    for name, path in (("每日", DAILY_RESULT), ("單次", ONCE_RESULT), ("週視窗接續", RESET_RESULT)):
         if not path.exists():
-            if name != "重置觸發":
+            if name != "週視窗接續":
                 print("上次" + name + "：尚無紀錄")
             continue
         result = json.loads(path.read_text())
@@ -1054,53 +1206,103 @@ def status():
         print("上次" + name + "：" + result["time"] + "，" + outcome +
               "，階段=" + result["phase"] + "，" + result.get("detail", ""))
         print("  執行紀錄：" + result["record"])
-        if name in ("每日", "重置觸發"):
+        if name in ("每日", "週視窗接續"):
             print("  Kuma：" + result.get("kuma_delivery", "尚無結果"))
 
 
-def reset_cmd(values):
-    if not values:
-        print("重置偵測：%s，截止時間 %s" %
-              ("開啟" if reset_watch_enabled() else "關閉", reset_cutoff()))
+def group_cmd(values):
+    if len(values) != 3 or values[2].lower() not in ("on", "off"):
+        raise ValueError("group 用法：group <Gemini|Claude> <daily|weekly> <on|off>")
+    canonical, kind, on = set_group_flag(values[0], values[1], values[2].lower() == "on")
+    print(f"Antigravity {canonical} {kind} 已" + ("開啟" if on else "關閉"))
+    return 0
+
+
+def history_cmd(days=5, now=None):
+    if not USAGE_HISTORY.exists():
+        print("尚無額度歷史紀錄")
         return 0
-    if values in (["on"], ["off"]):
-        on = values[0] == "on"
-        set_reset_watch(on)
-        print("Antigravity 重置偵測已" + ("開啟" if on else "關閉"))
+    now_dt = parse_iso_dt(now) if now else dt.datetime.now().astimezone()
+    cutoff = now_dt - dt.timedelta(days=days)
+    entries = []
+    for ln in USAGE_HISTORY.read_text().splitlines():
+        if not ln.strip():
+            continue
+        try:
+            row = json.loads(ln)
+            if parse_iso_dt(row["t"]) >= cutoff:
+                entries.append(row)
+        except (ValueError, KeyError):
+            continue
+    if not entries:
+        print(f"最近 {days} 天內尚無額度歷史紀錄")
         return 0
-    if len(values) == 2 and values[0] == "cutoff":
-        formatted = set_reset_cutoff(values[1])
-        print("Antigravity 重置截止時間已設為 " + formatted)
-        return 0
-    raise ValueError("reset 用法：reset [on | off | cutoff HH:MM]")
+
+    extra_groups = []
+    for row in entries:
+        for k in row:
+            if k != "t" and k not in GROUP_NAMES and k not in extra_groups:
+                extra_groups.append(k)
+    for group in list(GROUP_NAMES) + extra_groups:
+        print(f"=== {group}（最近 {days} 天）===")
+        prev = None
+        samples = 0
+        fr_unused = 0
+        wr_changes = 0
+        for row in entries:
+            cur = row.get(group)
+            if not isinstance(cur, dict):
+                continue
+            samples += 1
+            if prev is not None:
+                if cur.get("fr") != prev.get("fr"):
+                    unused = prev.get("f") == 100 and cur.get("f") == 100
+                    if unused:
+                        fr_unused += 1
+                    flag = " [advanced while unused]" if unused else ""
+                    print(f"  {row['t']}  fr: {prev.get('fr')} -> {cur.get('fr')}  "
+                          f"f: {prev.get('f')}% -> {cur.get('f')}%{flag}")
+                if cur.get("wr") != prev.get("wr"):
+                    wr_changes += 1
+                    print(f"  {row['t']}  wr: {prev.get('wr')} -> {cur.get('wr')}  "
+                          f"w: {prev.get('w')}% -> {cur.get('w')}%")
+            prev = cur
+        print(f"  樣本 {samples} 筆｜未使用時順延 {fr_unused} 次｜週重置變動 {wr_changes} 次")
+    return 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("run", "run-once", "ping", "install",
                                            "status", "time", "once", "set-push-url",
-                                           "watch", "reset"))
+                                           "watch", "group", "history"))
     parser.add_argument("value", nargs="*")
     parser.add_argument("--json", action="store_true", help="status 改以 JSON 輸出")
     parser.add_argument("--dry-run", action="store_true", help="watch 僅模擬不送出請求")
     parser.add_argument("--usage-file", help="watch 改讀指定 /usage 檔案（測試用）")
-    parser.add_argument("--now", help="watch 指定現在時間 ISO 字串（測試用）")
+    parser.add_argument("--now", help="watch/history 指定現在時間 ISO 字串（測試用）")
+    parser.add_argument("--days", type=int, default=5, help="history 查詢天數（預設 5）")
     args = parser.parse_args()
     if args.json and args.action != "status":
         parser.error("--json 只用於 status")
-    if (args.dry_run or args.usage_file or args.now) and args.action != "watch":
-        parser.error("--dry-run / --usage-file / --now 只用於 watch")
+    if (args.dry_run or args.usage_file) and args.action != "watch":
+        parser.error("--dry-run / --usage-file 只用於 watch")
+    if args.now and args.action not in ("watch", "history"):
+        parser.error("--now 只用於 watch 或 history")
     if args.action in ("once", "run-once") and len(args.value) != 1:
         parser.error(args.action + " 需要時間或排程識別")
     if args.action == "time" and len(args.value) > 1:
         parser.error("time 最多接受一個 HH:MM 參數")
-    if args.action in ("run", "ping", "install", "status", "set-push-url", "watch") and args.value:
+    if args.action == "ping" and len(args.value) > 1:
+        parser.error("ping 最多接受一個群組名稱（Gemini 或 Claude）")
+    if args.action in ("run", "install", "status", "set-push-url", "watch", "history") and args.value:
         parser.error(args.action + " 不接受額外參數")
     try:
         if args.action == "run":
             return run("daily")
         if args.action == "ping":
-            return run("once")
+            groups = [normalize_group(args.value[0])] if args.value else None
+            return run("once", groups=groups)
         if args.action == "run-once":
             return run_once(args.value[0])
         if args.action == "install":
@@ -1118,8 +1320,10 @@ def main():
             set_push_url()
         if args.action == "watch":
             return watch(dry_run=args.dry_run, usage_file=args.usage_file, now=args.now)
-        if args.action == "reset":
-            return reset_cmd(args.value)
+        if args.action == "group":
+            return group_cmd(args.value)
+        if args.action == "history":
+            return history_cmd(days=args.days, now=args.now)
     except ValueError as exc:
         parser.error(str(exc))
     return 0

@@ -41,12 +41,11 @@ struct AntigravityUsage {
     var groups: [AntigravityGroup]
     var lastUpdated: Date
 
-    /// The group whose five-hour window is most used; drives the menu bar number.
-    var busiestGroup: AntigravityGroup? {
-        groups.max { ($0.fiveHour?.used ?? 0) < ($1.fiveHour?.used ?? 0) }
-    }
-
     var isStale: Bool { Date().timeIntervalSince(lastUpdated) > 15 * 60 }
+
+    func group(named rawName: String) -> AntigravityGroup? {
+        groups.first { $0.name.caseInsensitiveCompare(rawName) == .orderedSame }
+    }
 
     /// Parses the tab-separated output of `agy -p /usage`:
     /// `<group>\t<Five Hour|Weekly> Limit Remaining\t<pct>%\t<ISO-8601 reset>`

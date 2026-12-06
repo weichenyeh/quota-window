@@ -1,6 +1,18 @@
 import Foundation
 import Combine
 
+struct PoolFlags {
+    var daily: Bool
+    var weekly: Bool
+    var pendingAt: Date?
+    var pendingKind: String?
+    var lastDetectionAt: Date?
+    var lastDetectionKind: String?
+    var lastFireTime: Date?
+    var lastFireOK: Bool?
+    var lastFireDetail: String?
+}
+
 /// One service's prewarm schedule and last run, as reported by `prewarm status --json`
 /// on the Mac mini.
 struct AutowakeStatus {
@@ -14,6 +26,10 @@ struct AutowakeStatus {
     /// ok / needs_sign_in / no_session (check hasn't run: nobody logged in) / error / unknown
     var authState: String = "unknown"
     var models: [String: String] = [:]     // group → model used by the newest run
+    var groups: [String: PoolFlags] = [:]  // "Gemini" / "Claude"
+    var watchLastPoll: Date?
+    var watchLastError: String?
+    var watchLoaded: Bool = true
     var catalogCount: Int?
     var catalogChangedAt: Date?
     var catalogCheckedAt: Date?
@@ -40,7 +56,11 @@ struct AutowakeStatus {
 
     /// Next scheduled run after `now`, or nil when off.
     func nextRun(after now: Date = Date()) -> Date? {
-        guard enabled else { return nil }
+        nextRun(enabled: enabled, after: now)
+    }
+
+    func nextRun(enabled isOn: Bool, after now: Date = Date()) -> Date? {
+        guard isOn else { return nil }
         let cal = Calendar.current
         var best: Date?
         // Calendar weekday: 1 = Sunday … 7 = Saturday
@@ -55,9 +75,24 @@ struct AutowakeStatus {
         return best
     }
 
+    /// Today's scheduled slot (Mon–Fri = weekday, Sat–Sun = weekend).
+    func todaySlot(on date: Date = Date()) -> Date? {
+        let cal = Calendar.current
+        let wd = cal.component(.weekday, from: date)
+        let t = (wd == 1 || wd == 7) ? weekend : weekday
+        guard let t else { return nil }
+        let p = t.split(separator: ":").compactMap { Int($0) }
+        guard p.count == 2 else { return nil }
+        return cal.date(bySettingHour: p[0], minute: p[1], second: 0, of: date)
+    }
+
     /// "Next 06:00 tomorrow" / "Next 09:30 Sat" / "Off".
     var nextLabel: String {
-        guard let next = nextRun() else { return "Off" }
+        nextLabel(enabled: enabled)
+    }
+
+    func nextLabel(enabled isOn: Bool) -> String {
+        guard let next = nextRun(enabled: isOn) else { return "Off" }
         let cal = Calendar.current
         let f = DateFormatter(); f.dateFormat = "HH:mm"
         let day: String
@@ -172,6 +207,32 @@ final class AutowakeService: ObservableObject {
                                         lastDetail: last?["detail"] as? String)
             status.authState = ((s["auth"] as? [String: Any])?["state"] as? String) ?? "unknown"
             status.models = (s["models"] as? [String: String]) ?? [:]
+            if let rawGroups = s["groups"] as? [String: Any] {
+                var parsedGroups: [String: PoolFlags] = [:]
+                for (gname, gval) in rawGroups {
+                    guard let gd = gval as? [String: Any] else { continue }
+                    let pend = gd["pending"] as? [String: Any]
+                    let det = gd["last_detection"] as? [String: Any]
+                    let fire = gd["last_fire"] as? [String: Any]
+                    parsedGroups[gname] = PoolFlags(
+                        daily: (gd["daily"] as? Bool) ?? false,
+                        weekly: (gd["weekly"] as? Bool) ?? false,
+                        pendingAt: date(pend?["next_allowed_at"]),
+                        pendingKind: pend?["kind"] as? String,
+                        lastDetectionAt: date(det?["time"]),
+                        lastDetectionKind: det?["kind"] as? String,
+                        lastFireTime: date(fire?["time"]),
+                        lastFireOK: fire?["ok"] as? Bool,
+                        lastFireDetail: fire?["detail"] as? String
+                    )
+                }
+                status.groups = parsedGroups
+            }
+            if let w = s["watch"] as? [String: Any] {
+                status.watchLastPoll = date(w["last_poll"])
+                status.watchLastError = w["last_error"] as? String
+                status.watchLoaded = (w["agent_loaded"] as? Bool) ?? true
+            }
             if let cat = s["catalog"] as? [String: Any] {
                 status.catalogCount = cat["count"] as? Int
                 status.catalogChangedAt = date(cat["changed_at"])

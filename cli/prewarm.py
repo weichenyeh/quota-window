@@ -8,8 +8,9 @@
   claude on | off
   <codex|agy> once HH:MM
   codex quota
-  agy ping
-  agy reset [on | off | cutoff HH:MM]
+  agy ping [gemini | claude]
+  agy daily|weekly <gemini | claude> on | off
+  agy history [--days N]
 """
 
 import datetime as dt
@@ -156,7 +157,9 @@ def print_cheatsheet():
     print("           prewarm codex time [HH:MM]      Codex 的每日時間")
     print("  單次驗證 prewarm <codex|agy> once HH:MM  今天預約多跑一次（不改排程、不送 Kuma）")
     print("           prewarm codex quota             查 Codex 五小時額度與重置時間")
-    print("  重置偵測 prewarm agy reset [on|off|cutoff HH:MM]  Antigravity 臨時重置自動預熱")
+    print("  分組管理 prewarm agy daily|weekly <gemini|claude> on|off  切換單組每日預熱／週視窗接續")
+    print("           prewarm agy now [gemini|claude] 立刻預熱指定群組（預設兩組）")
+    print("           prewarm agy history [--days N]  看最近幾天的重置時間變化紀錄")
 
 
 def print_help():
@@ -167,7 +170,7 @@ def print_help():
     print("服務支援對照：")
     print("  claude   status | time [平日HH:MM [週末HH:MM]] | on | off | now")
     print("  codex    status | time [HH:MM] | on | off | once HH:MM | quota")
-    print("  agy      status | time [平日HH:MM [週末HH:MM]] | on | off | now | once HH:MM | ping | reset [on|off|cutoff HH:MM]")
+    print("  agy      status | time [平日HH:MM [週末HH:MM]] | on | off | now [gemini|claude] | daily|weekly <gemini|claude> on|off | once HH:MM | ping | history [--days N]")
     print("")
     print("進階操作（更改 Kuma Push URL、看完整 log）：ssh mac-mini")
 
@@ -233,17 +236,25 @@ def show_overview(as_json=False):
     for row in rows:
         print(render(row))
 
-    agy_rw = (results.get("agy") or {}).get("reset_watch")
-    if agy_rw:
-        state_lbl = "開啟" if agy_rw.get("enabled") else "關閉"
-        agent_lbl = "已載入" if agy_rw.get("watch_agent_loaded") else "未載入"
-        poll_lbl = short_time(agy_rw.get("last_poll"))
-        pend = agy_rw.get("pending") or {}
-        pend_lbl = ("、".join(f"{g}({short_time(v.get('next_allowed_at'))})" for g, v in pend.items())
-                    if pend else "無")
-        err_lbl = f"｜錯誤：{agy_rw['last_error']}" if agy_rw.get("last_error") else ""
-        print(f"\nAntigravity 重置偵測：{state_lbl}（截止 {agy_rw.get('cutoff', '—')}）｜"
-              f"排程 {agent_lbl}｜上次輪詢 {poll_lbl}｜待觸發 {pend_lbl}{err_lbl}")
+    agy_data = results.get("agy") or {}
+    agy_groups = agy_data.get("groups")
+    agy_watch = agy_data.get("watch") or {}
+    if agy_groups:
+        g_info = agy_groups.get("Gemini") or {}
+        c_info = agy_groups.get("Claude") or {}
+        g_txt = f"Gemini: Daily {'開' if g_info.get('daily') else '關'} Weekly {'開' if g_info.get('weekly') else '關'}"
+        c_txt = f"Claude: Daily {'開' if c_info.get('daily') else '關'}"
+        if c_info.get("weekly"):
+            c_txt += " Weekly 開"
+        poll_lbl = short_time(agy_watch.get("last_poll"))
+        pends = []
+        for gname in ("Gemini", "Claude"):
+            pend = (agy_groups.get(gname) or {}).get("pending")
+            if pend:
+                pends.append(f"{gname}({short_time(pend.get('next_allowed_at'))})")
+        pend_lbl = "、".join(pends) if pends else "無"
+        err_lbl = f"｜錯誤：{agy_watch['last_error']}" if agy_watch.get("last_error") else ""
+        print(f"\nAntigravity  {g_txt} · {c_txt}｜上次輪詢 {poll_lbl}｜待接續 {pend_lbl}{err_lbl}")
 
     if failures:
         print("\n異常細節：")
@@ -282,24 +293,40 @@ PREWARM = "~/.local/bin/prewarm"
 HHMM_RE = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d$")
 
 
+def normalize_agy_group(name):
+    key = (name or "").strip().lower()
+    if key == "gemini":
+        return "Gemini"
+    if key == "claude":
+        return "Claude"
+    return None
+
+
 def dispatch_prewarm(svc, action, extra):
     """Claude 與 Antigravity 的開關與排程交給 Mac mini 上的 prewarm（平日／週末分開）。
     舊的 schedule.sh、toggle.sh on、sync.sh 會把排程改回每天同一時間，所以不再從這裡呼叫。"""
     target = "claude" if svc == "claude" else "antigravity"
-    if action in ("on", "off", "now"):
+    if action in ("on", "off"):
         if extra:
             print(f"prewarm {svc}: {action} 不接受額外參數", file=sys.stderr)
             return 2
         return run_remote(f"{PREWARM} {action} {target}").returncode
-    if action == "reset":
+    if action == "now":
         if not extra:
-            return run_remote(f"{PREWARM} reset {target}").returncode
-        if extra in (["on"], ["off"]):
-            return run_remote(f"{PREWARM} reset {target} {extra[0]}").returncode
-        if len(extra) == 2 and extra[0] == "cutoff" and HHMM_RE.match(extra[1]):
-            return run_remote(f"{PREWARM} reset {target} cutoff {extra[1]}").returncode
-        print("prewarm agy: 用法 reset [on | off | cutoff HH:MM]", file=sys.stderr)
+            return run_remote(f"{PREWARM} now {target}").returncode
+        if svc == "agy" and len(extra) == 1:
+            grp = normalize_agy_group(extra[0])
+            if grp:
+                return run_remote(f"{PREWARM} now {target} {grp}").returncode
+        print(f"prewarm {svc}: now " + ("用法 now [gemini | claude]" if svc == "agy" else "不接受額外參數"),
+              file=sys.stderr)
         return 2
+    if action in ("daily", "weekly"):
+        if len(extra) != 2 or not normalize_agy_group(extra[0]) or extra[1].lower() not in ("on", "off"):
+            print(f"prewarm agy: 用法 {action} <gemini | claude> <on | off>", file=sys.stderr)
+            return 2
+        grp = normalize_agy_group(extra[0])
+        return run_remote(f"{PREWARM} group {target} {grp} {action} {extra[1].lower()}").returncode
     # time
     if not extra:
         return run_remote(f"{PREWARM} status {target}").returncode
@@ -315,7 +342,7 @@ def dispatch_service(svc, rest):
     extra = rest[1:]
 
     if (svc in ("claude", "agy") and action in ("on", "off", "now", "time")) or (
-            svc == "agy" and action == "reset"):
+            svc == "agy" and action in ("daily", "weekly")):
         return dispatch_prewarm(svc, action, extra)
 
     if svc == "claude":
@@ -338,7 +365,8 @@ def dispatch_service(svc, rest):
     # codex / agy
     script = (".codex-autowake/bin/codex_autowake.py" if svc == "codex"
               else ".agy-autowake/bin/agy_autowake.py")
-    allowed = ("status", "time", "on", "off", "once", "quota") if svc == "codex" else ("status", "time", "once", "ping")
+    allowed = ("status", "time", "on", "off", "once", "quota") if svc == "codex" else (
+        "status", "time", "once", "ping", "history")
 
     if action in ("-h", "--help", "help"):
         print(f"用法：prewarm {svc} <{' | '.join(allowed)}>")
@@ -358,7 +386,7 @@ def dispatch_service(svc, rest):
             print("")
             print(f"常用：prewarm {svc} time HH:MM｜prewarm {svc} once HH:MM" +
                   ("｜prewarm codex quota" if svc == "codex"
-                   else "｜prewarm agy reset [on|off|cutoff HH:MM]"))
+                   else "｜prewarm agy daily|weekly <gemini|claude> on|off｜prewarm agy history"))
         return rc
 
     if action == "time":
@@ -399,10 +427,20 @@ def dispatch_service(svc, rest):
         return run_remote(f"/usr/bin/python3 ~/{script} {action}").returncode
 
     if action == "ping":
-        if extra:
-            print("prewarm agy: ping 不接受額外參數", file=sys.stderr)
-            return 2
-        return run_remote(f"/usr/bin/python3 ~/{script} ping").returncode
+        if not extra:
+            return run_remote(f"/usr/bin/python3 ~/{script} ping").returncode
+        if len(extra) == 1 and normalize_agy_group(extra[0]):
+            return run_remote(f"/usr/bin/python3 ~/{script} ping {normalize_agy_group(extra[0])}").returncode
+        print("prewarm agy: 用法 ping [gemini | claude]", file=sys.stderr)
+        return 2
+
+    if action == "history":
+        if not extra:
+            return run_remote(f"/usr/bin/python3 ~/{script} history").returncode
+        if len(extra) == 2 and extra[0] == "--days" and extra[1].isdigit():
+            return run_remote(f"/usr/bin/python3 ~/{script} history --days {extra[1]}").returncode
+        print("prewarm agy: 用法 history [--days N]", file=sys.stderr)
+        return 2
 
     return 2
 
@@ -425,7 +463,7 @@ def main(argv):
         return 2
     if first in SERVICES:
         return dispatch_service(first, argv[1:])
-    if first in ("time", "on", "off", "once", "quota", "ping", "reset"):
+    if first in ("time", "on", "off", "once", "quota", "ping", "daily", "weekly", "history"):
         example = f"prewarm claude {first}" if first in ("time", "on", "off") else f"prewarm agy {first}"
         print(f"prewarm: 請先指定服務（claude | codex | agy），例如：{example}", file=sys.stderr)
         print("執行 `prewarm --help` 看完整指令。", file=sys.stderr)
