@@ -40,6 +40,10 @@ struct ContentView: View {
             }
         }
         .frame(width: 376)
+        // Each time the panel opens it starts with every card closed.
+        .onReceive(NotificationCenter.default.publisher(for: .quotaWindowWillShow)) { _ in
+            if !expanded.isEmpty { expanded = [] }
+        }
     }
 
     // MARK: - Header
@@ -166,12 +170,9 @@ struct ContentView: View {
 
     // No withAnimation: the popover resizes to fit, and animating that frame by frame stutters.
     // The chevron animates on its own, which is enough to show what changed.
+    // One card open at a time: opening another closes the first, so nothing has to be closed by hand.
     private func toggleExpanded(_ id: String) {
-        if expanded.contains(id) {
-            expanded.remove(id)
-        } else {
-            expanded.insert(id)
-        }
+        expanded = expanded.contains(id) ? [] : [id]
     }
 
     /// The pools that still have room, for a card whose week is used up.
@@ -621,4 +622,8 @@ struct ContentView: View {
 private struct ContentHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+extension Notification.Name {
+    static let quotaWindowWillShow = Notification.Name("quotaWindowWillShow")
 }

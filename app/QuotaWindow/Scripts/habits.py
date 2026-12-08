@@ -21,6 +21,7 @@ import collections
 import datetime as dt
 import glob
 import json
+import re
 import os
 import statistics
 
@@ -60,6 +61,23 @@ def claude_turns(since):
                            u.get("cache_read_input_tokens", 0), u.get("cache_creation_input_tokens", 0))
 
 
+def first_request(path, width=18):
+    """The opening words of a conversation's first request, so a session reads as what it was about."""
+    try:
+        with open(path, errors="ignore") as fh:
+            for line in fh:
+                if '"USER_INPUT"' not in line:
+                    continue
+                text = json.loads(line).get("content", "")
+                m = re.search(r"<USER_REQUEST>\s*(.*?)\s*(?:</USER_REQUEST>|$)", text, re.S)
+                text = (m.group(1) if m else text).strip().splitlines()
+                first = text[0].strip() if text else ""
+                return (first[:width] + "…") if len(first) > width else first or None
+    except (OSError, ValueError):
+        return None
+    return None
+
+
 def agy_turns(since):
     # project names come from the agy-cache hook's state file when the session is still listed
     agy_projects = {}
@@ -74,6 +92,7 @@ def agy_turns(since):
         if os.path.getmtime(f) < since.timestamp():
             continue
         sid = f.split("/brain/")[1].split("/")[0]
+        label = agy_projects.get(sid) or first_request(f) or sid[:8]
         with open(f, errors="ignore") as fh:
             for line in fh:
                 if "PLANNER_RESPONSE" not in line:
@@ -86,7 +105,7 @@ def agy_turns(since):
                     continue
                 t = ts(d["created_at"])
                 if t >= since:
-                    yield ((agy_projects.get(sid, sid[:8]), sid), t,
+                    yield ((label, sid), t,
                            int(d.get("input_tokens") or 0), int(d.get("cache_read_tokens") or 0), 0)
 
 
