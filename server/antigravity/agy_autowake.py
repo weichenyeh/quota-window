@@ -459,6 +459,26 @@ def set_push_url():
     print("Antigravity Kuma Push URL 已儲存；不顯示內容。每日執行才會送出心跳。")
 
 
+WATCH_STALE_SECONDS = 2 * 3600
+
+
+def watch_problem(now=None):
+    """輪詢超過兩小時沒有成功時回傳說明；每日心跳據此回報 down，讓輪詢靜默中斷也會通知。"""
+    if not _agent_loaded(WATCH_LABEL):
+        return None
+    now = now or dt.datetime.now().astimezone()
+    last_ok = _load_watch_state_unlocked().get("last_ok_poll")
+    if not last_ok:
+        return "輪詢尚未成功過"
+    try:
+        age = (now - parse_iso_dt(last_ok)).total_seconds()
+    except ValueError:
+        return "輪詢紀錄無法判讀"
+    if age > WATCH_STALE_SECONDS:
+        return "輪詢自 " + parse_iso_dt(last_ok).astimezone().strftime("%m-%d %H:%M") + " 起未成功"
+    return None
+
+
 def kuma_push(ok, phase, kind="daily"):
     url = push_url()
     if not url:
@@ -948,8 +968,12 @@ def run(kind="daily", groups=None, note=None):
         return finish(False, "未預期錯誤：" + type(exc).__name__, state["phase"])
     finally:
         if kind in ("daily", "reset"):
-            delivery = kuma_push(state.get("ok", False), state["phase"], kind=kind)
-            record(state["phase"], kuma_delivery=delivery)
+            ok, phase = state.get("ok", False), state["phase"]
+            problem = watch_problem() if kind == "daily" else None
+            if problem:
+                ok, phase = False, problem
+            delivery = kuma_push(ok, phase, kind=kind)
+            record(state["phase"], kuma_delivery=delivery, watch_problem=problem)
 
 
 def _bootstrap_agent(plist_path, label, config):
