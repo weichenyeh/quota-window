@@ -235,7 +235,8 @@ struct ContentView: View {
             weekUsedUp: (data?.weeklyPercentage ?? 0) >= 1,
             stillAvailable: stillAvailable(excluding: "claude"),
             autowake: aw,
-            suggestion: habits.providers["claude"]?.suggest
+            suggestion: habits.providers["claude"]?.suggest,
+            firstUse: habits.providers["claude"]?.firstUse
         )
     }
 
@@ -283,7 +284,8 @@ struct ContentView: View {
             weekUsedUp: g?.weekUsedUp ?? false,
             stillAvailable: stillAvailable(excluding: id),
             autowake: aw,
-            suggestion: habits.providers["antigravity"]?.suggest
+            suggestion: habits.providers["antigravity"]?.suggest,
+            firstUse: habits.providers["antigravity"]?.firstUse
         )
     }
 
@@ -349,19 +351,18 @@ struct ContentView: View {
     @ViewBuilder
     private func agExpandedDetails(groupKey: String, showShared: Bool) -> some View {
         let aw = autowake.services["antigravity"]
+        // Which model the prewarm sends to belongs with the schedule, as one line.
         if let model = aw?.models[groupKey] {
-            Text("Warms with \(model)")
+            Text("Prewarms with \(model)" + (aw?.catalogCount.map { " · picked from \($0) models" } ?? ""))
                 .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.tertiary)
+                .help("Each prewarm checks the model list and sends one short request to the lightest model in this pool.")
         }
+        if let p = aw { modelChanges(p) }
         if showShared {
             if !agySessions.sessions.isEmpty {
                 Divider().opacity(0.3).padding(.vertical, 2)
                 agySessionsBlock
-            }
-            if let p = aw, p.catalogCount != nil {
-                Divider().opacity(0.3).padding(.vertical, 2)
-                modelListBlock(p)
             }
             Divider().opacity(0.3).padding(.vertical, 2)
             PatternsBlock(habits: habits.providers["antigravity"])
@@ -484,7 +485,7 @@ struct ContentView: View {
 
     private var agySessionsBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Sessions").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
+            Text("Open sessions").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(agySessions.sessions) { s in
@@ -527,27 +528,20 @@ struct ContentView: View {
         }
     }
 
-    private func modelListBlock(_ p: AutowakeStatus) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Model list").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
-            let recent = p.catalogChangedAt.map { Date().timeIntervalSince($0) < 7 * 86400 } ?? false
-            if recent, let when = p.catalogChangedAt {
-                Text("Changed \(PoolFormatting.shortDate(when))").font(.system(size: 11))
+    /// Only shown in the week after the model list changed: what appeared and what went away.
+    @ViewBuilder private func modelChanges(_ p: AutowakeStatus) -> some View {
+        if let when = p.catalogChangedAt, Date().timeIntervalSince(when) < 7 * 86400,
+           !(p.catalogAdded.isEmpty && p.catalogRemoved.isEmpty) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Model list changed \(PoolFormatting.shortDate(when))").font(.system(size: 10.5)).foregroundStyle(.secondary)
                 ForEach(p.catalogRemoved, id: \.self) {
                     Text("− \($0)").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.orange)
                 }
                 ForEach(p.catalogAdded, id: \.self) {
                     Text("+ \($0)").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.green)
                 }
-            } else {
-                let since = p.catalogChangedAt ?? p.catalogCheckedAt
-                Text("\(p.catalogCount ?? 0) models · " + (p.catalogChangedAt == nil
-                     ? "watching since \(since.map(PoolFormatting.shortDate) ?? "now")"
-                     : "unchanged since \(since.map(PoolFormatting.shortDate) ?? "")"))
-                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func resetDetail(_ date: Date?) -> String? {
