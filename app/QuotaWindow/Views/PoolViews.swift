@@ -264,19 +264,14 @@ struct PoolCard<ExpandedContent: View>: View {
 
     @ViewBuilder
     private var statusNotes: some View {
-        if let pendingAt = pool.pendingAt {
+        if !isExpanded, let pendingAt = pool.pendingAt {
             HStack(spacing: 4) {
-                Image(systemName: "clock.arrow.2.circlepath")
+                Image(systemName: "bolt")
                     .font(.system(size: 10))
-                Text("Weekly start pending · \(PoolFormatting.shortOrTime(pendingAt))")
+                Text("New week sends at \(PoolFormatting.shortOrTime(pendingAt))")
                     .font(.system(size: 10.5, weight: .medium))
             }
             .foregroundStyle(pool.accent)
-        }
-        if let det = pool.lastDetectionAt {
-            Text("Last reset detected \(PoolFormatting.shortDate(det))")
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
         }
         if let problem = pool.autowake?.authProblem {
             Label(problem, systemImage: "person.crop.circle.badge.exclamationmark")
@@ -462,72 +457,114 @@ struct PoolScheduleEditor: View {
     private var busy: Bool { autowake.busy.contains(pool.serviceKey) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Text("Schedule")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if pool.serviceKey == "antigravity" {
-                    Text("Shared by both Antigravity pools")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+        if let s = pool.autowake {
+            VStack(alignment: .leading, spacing: 12) {
+                dailySection(s)
+                if let on = pool.weeklyEnabled {
+                    onResetSection(on: on)
                 }
-            }
-
-            if let s = pool.autowake {
-                timeRow("Weekdays", value: draftWeekday ?? s.weekday, current: s.weekday, key: "weekday",
-                        step: { draftWeekday = shift(draftWeekday ?? s.weekday, by: $0) },
-                        take: { draftWeekday = $0 })
-                timeRow("Weekends", value: draftWeekend ?? s.weekend, current: s.weekend, key: "weekend",
-                        step: { draftWeekend = shift(draftWeekend ?? s.weekend, by: $0) },
-                        take: { draftWeekend = $0 })
-
-                let wd = draftWeekday ?? s.weekday
-                let we = draftWeekend ?? s.weekend
-                if (draftWeekday != nil && draftWeekday != s.weekday) || (draftWeekend != nil && draftWeekend != s.weekend) {
-                    HStack(spacing: 8) {
-                        Spacer()
-                        smallButton("Cancel") { draftWeekday = nil; draftWeekend = nil }
-                        smallButton("Apply", prominent: true) {
-                            autowake.perform(pool.serviceKey, ["set", wd ?? "06:00", we ?? "06:00"])
-                            draftWeekday = nil
-                            draftWeekend = nil
-                        }
-                    }
-                }
-
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(pool.dailyEnabled ? s.nextLabel(enabled: true) : "Daily prewarm off")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                        if let last = s.lastLabel {
-                            Text(last)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(s.lastOK || s.lastOutcome == "disabled" ? Color.secondary : Color.orange)
-                        }
-                    }
-                    Spacer()
-                    smallButton("Prewarm now", symbol: "paperplane") {
-                        if let g = pool.groupKey {
-                            autowake.perform(pool.serviceKey, ["now", g])
-                        } else {
-                            autowake.perform(pool.serviceKey, ["now"])
-                        }
-                    }
-                    .disabled(busy)
-                    .help("Send one request to this pool now")
-                }
-
                 if let err = autowake.lastError, err.contains(pool.serviceKey) {
                     Text(err).font(.system(size: 10)).foregroundStyle(.orange)
                 }
-            } else {
-                Text("No status from Mac mini yet")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
             }
+        } else {
+            Text("No status from Mac mini yet")
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+        }
+    }
+
+    /// Same icon and name as the chip in the card header, so this reads as that chip's details.
+    private func sectionHeader(_ symbol: String, _ title: String, note: String? = nil) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 10.5, weight: .semibold))
+            Text(title).font(.system(size: 11.5, weight: .semibold))
+            if let note {
+                Text(note).font(.system(size: 10)).foregroundStyle(.tertiary).padding(.leading, 4)
+            }
+        }
+        .foregroundStyle(.secondary)
+    }
+
+    private func dailySection(_ s: AutowakeStatus) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                sectionHeader("clock", "Daily", note: pool.groupKey.map { $0 == "Gemini" ? "same times as AG Claude" : "same times as AG Gemini" })
+                Spacer()
+                smallButton("Prewarm now", symbol: "paperplane") {
+                    if let g = pool.groupKey {
+                        autowake.perform(pool.serviceKey, ["now", g])
+                    } else {
+                        autowake.perform(pool.serviceKey, ["now"])
+                    }
+                }
+                .disabled(busy)
+                .help("Send one request to this pool now, whatever the schedule")
+            }
+
+            timeRow("Weekdays", value: draftWeekday ?? s.weekday, current: s.weekday, key: "weekday",
+                    step: { draftWeekday = shift(draftWeekday ?? s.weekday, by: $0) },
+                    take: { draftWeekday = $0 })
+            timeRow("Weekends", value: draftWeekend ?? s.weekend, current: s.weekend, key: "weekend",
+                    step: { draftWeekend = shift(draftWeekend ?? s.weekend, by: $0) },
+                    take: { draftWeekend = $0 })
+
+            let wd = draftWeekday ?? s.weekday
+            let we = draftWeekend ?? s.weekend
+            if (draftWeekday != nil && draftWeekday != s.weekday) || (draftWeekend != nil && draftWeekend != s.weekend) {
+                HStack(spacing: 8) {
+                    Spacer()
+                    smallButton("Cancel") { draftWeekday = nil; draftWeekend = nil }
+                    smallButton("Apply", prominent: true) {
+                        autowake.perform(pool.serviceKey, ["set", wd ?? "06:00", we ?? "06:00"])
+                        draftWeekday = nil
+                        draftWeekend = nil
+                    }
+                }
+            }
+
+            if let line = dailyStatus(s) {
+                Text(line.text)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(line.warn ? Color.orange : Color.secondary)
+            }
+        }
+    }
+
+    /// On: "Next 15:00 tomorrow · last today 15:00 OK". Off: only a failed or sent run is worth a line,
+    /// since the chip above already says it is off.
+    private func dailyStatus(_ s: AutowakeStatus) -> (text: String, warn: Bool)? {
+        let last = (s.lastOutcome == "disabled") ? nil : s.lastLabel
+        let failed = s.lastTime != nil && !s.lastOK && s.lastOutcome != "disabled"
+        if pool.dailyEnabled {
+            return ([s.nextLabel(enabled: true), last?.replacingOccurrences(of: "Last", with: "last")]
+                        .compactMap { $0 }.joined(separator: " · "), failed)
+        }
+        return last.map { ($0, failed) }
+    }
+
+    private func onResetSection(on: Bool) -> some View {
+        let flags = pool.groupKey.flatMap { pool.autowake?.groups[$0] }
+        return VStack(alignment: .leading, spacing: 5) {
+            sectionHeader("bolt", "On reset")
+            Group {
+                if !on {
+                    Text("Off: a new week starts when you first use this pool")
+                } else if let at = pool.pendingAt {
+                    Text("Week reset seen · sends at \(PoolFormatting.shortOrTime(at))")
+                        .foregroundStyle(pool.accent)
+                } else {
+                    Text("Waiting for the next weekly reset")
+                        .help("Right after a weekly reset, the Mac mini sends one request so the new week starts at once. If the daily time is under 5 hours away, it waits for that instead.")
+                }
+                if let t = flags?.lastFireTime {
+                    let ok = flags?.lastFireOK ?? false
+                    Text("Last sent \(PoolFormatting.shortOrTime(t)) · " + (ok ? "OK" : (flags?.lastFireDetail ?? "failed")))
+                        .foregroundStyle(ok ? Color.secondary : Color.orange)
+                }
+            }
+            .font(.system(size: 10.5))
+            .foregroundStyle(.secondary)
         }
     }
 
