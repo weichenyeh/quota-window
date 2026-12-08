@@ -229,6 +229,16 @@ def parse_usage(text):
         if not line or "\t" not in line:
             continue
         cols = [c.strip() for c in line.split("\t")]
+        # 週額度用完時，該組五小時欄位回 `disabled` 且沒有重置時間；記為無資料而非整輪失敗。
+        if len(cols) >= 3 and cols[2].lower() == "disabled":
+            group = USAGE_GROUP_MAP.get(cols[0], cols[0])
+            entry = groups.setdefault(group, {
+                "weekly": None, "weekly_reset": None, "five": None, "five_reset": None,
+            })
+            if "five hour" in cols[1].lower():
+                entry["five_disabled"] = True
+                continue
+            raise ValueError("agy /usage 未知停用項目：" + cols[1])
         if len(cols) < 4 or not cols[2].endswith("%"):
             raise ValueError("agy /usage 欄位格式無效：" + line[:80])
         try:
