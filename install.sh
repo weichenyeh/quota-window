@@ -24,6 +24,11 @@ esac
 mkdir -p "$STATE" "$BIN"
 
 if [ "$ROLE" = "server" ]; then
+  # 解析外部 CLI 輸出的測試沒過就不安裝：格式改變時在這裡停下，而不是讓排程靜默中斷。
+  if ! (cd "$REPO" && /usr/bin/python3 -I -m unittest discover -s tests -q); then
+    echo "測試未通過，未安裝；先看 tests/ 的失敗訊息" >&2
+    exit 1
+  fi
   echo "▸ prewarm（Claude 與 Antigravity 的開關與平日／週末排程）"
   install -m 755 "$REPO/server/prewarm.py" "$STATE/prewarm.py"
   ln -sf "$STATE/prewarm.py" "$BIN/prewarm"
