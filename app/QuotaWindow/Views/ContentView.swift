@@ -3,6 +3,8 @@ import SwiftUI
 struct ContentView: View {
     /// Set by the `--snapshot` harness: ImageRenderer cannot draw ScrollView content.
     static var renderWithoutScroll = false
+    /// `--expand claude,ag-gemini` with `--snapshot`: cards to render expanded.
+    static var initiallyExpanded: Set<String> = []
 
     @EnvironmentObject var service: ClaudeAPIService
     @EnvironmentObject var updater: UpdateService
@@ -11,7 +13,7 @@ struct ContentView: View {
     @EnvironmentObject var agySessions: AgySessionService
     @EnvironmentObject var habits: HabitsService
 
-    @State private var expanded: Set<String> = []
+    @State private var expanded: Set<String> = ContentView.initiallyExpanded
     @State private var contentHeight: CGFloat = 0
 
     /// Tallest the scroll area may grow before it scrolls: the screen minus menu bar, header and footer.
@@ -172,19 +174,20 @@ struct ContentView: View {
         }
     }
 
-    /// "Gemini 79% · Claude 35%": the pools that still have room, for a card whose week is used up.
-    private func stillAvailable(excluding id: String) -> String? {
-        var parts: [String] = []
+    /// The pools that still have room, for a card whose week is used up.
+    private func stillAvailable(excluding id: String) -> [PoolRoom] {
+        var rooms: [PoolRoom] = []
         if id != "claude", let d = service.usageData, d.weeklyPercentage < 1 {
-            parts.append("Claude \(Int(((1 - max(d.sessionPercentage, d.weeklyPercentage)) * 100).rounded()))%")
+            rooms.append(PoolRoom(icon: "claude", name: "",
+                                  left: Int(((1 - max(d.sessionPercentage, d.weeklyPercentage)) * 100).rounded())))
         }
-        for (pid, raw, name) in [("ag-gemini", "Gemini Models", "AG Gemini"), ("ag-claude", "Claude and GPT models", "AG Claude")] where pid != id {
+        for (pid, raw, name) in [("ag-gemini", "Gemini Models", "Gemini"), ("ag-claude", "Claude and GPT models", "Claude")] where pid != id {
             if let g = agy.usage?.group(named: raw), !g.weekUsedUp {
                 let used = max(g.fiveHour?.used ?? 0, g.weekly?.used ?? 0)
-                parts.append("\(name) \(Int(((1 - used) * 100).rounded()))%")
+                rooms.append(PoolRoom(icon: "antigravity", name: name, left: Int(((1 - used) * 100).rounded())))
             }
         }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return rooms
     }
 
     /// "▲ 12:00" when the window was opened by prewarm, "● 12:00" when opened by hand.
