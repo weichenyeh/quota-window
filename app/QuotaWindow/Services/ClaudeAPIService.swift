@@ -234,7 +234,8 @@ private enum APIResponseParser {
         var weeklyResetText = ""
         if let wd = weeklyResetDate {
             let f = DateFormatter()
-            f.dateFormat = "EEE h:mm a"
+            f.dateFormat = "EEE HH:mm"
+            f.locale = Locale(identifier: "en_US_POSIX")
             weeklyResetText = f.string(from: wd)
         }
 

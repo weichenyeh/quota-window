@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct ContentView: View {
+    /// Set by the `--snapshot` harness: ImageRenderer cannot draw ScrollView content.
+    static var renderWithoutScroll = false
+
     @EnvironmentObject var service: ClaudeAPIService
     @EnvironmentObject var updater: UpdateService
     @EnvironmentObject var agy: AntigravityService
@@ -9,12 +12,12 @@ struct ContentView: View {
     @EnvironmentObject var habits: HabitsService
 
     @State private var expanded: Set<String> = []
+    @State private var contentHeight: CGFloat = 0
 
-    private var refreshIntervalLabel: String {
-        let interval = UserDefaults.standard.double(forKey: "refreshInterval")
-        let secs = interval > 0 ? interval : 120
-        if secs < 60 { return "\(Int(secs))s" }
-        return "\(Int(secs / 60))m"
+    /// Tallest the scroll area may grow before it scrolls: the screen minus menu bar, header and footer.
+    private var maxScrollHeight: CGFloat {
+        let screen = NSScreen.main?.visibleFrame.height ?? 900
+        return max(320, screen - 150)
     }
 
     var body: some View {
@@ -85,12 +88,17 @@ struct ContentView: View {
             } else if let msg = service.errorMessage, service.usageData == nil && agy.usage == nil {
                 errorView(msg)
             } else {
-                ViewThatFits(in: .vertical) {
+                if Self.renderWithoutScroll {
                     poolsBody
-                    ScrollView {
-                        poolsBody
-                    }
-                    .frame(height: 620)
+                } else {
+                ScrollView {
+                    poolsBody
+                        .background(GeometryReader { geo in
+                            Color.clear.preference(key: ContentHeightKey.self, value: geo.size.height)
+                        })
+                }
+                .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
+                .frame(height: min(max(contentHeight, 120), maxScrollHeight))
                 }
             }
         }
@@ -102,7 +110,6 @@ struct ContentView: View {
                 if let data = service.usageData, data.isStale {
                     staleBanner
                 }
-                tipsSection
 
                 PoolCard(
                     pool: claudePool,
@@ -139,7 +146,7 @@ struct ContentView: View {
                         rawGroupName: "Claude and GPT models",
                         groupKey: "Claude",
                         accent: Color(red: 0xD9 / 255.0, green: 0x77 / 255.0, blue: 0x57 / 255.0),
-                        showWeeklySwitch: false
+                        showWeeklySwitch: true
                     ),
                     isExpanded: expanded.contains("ag-claude"),
                     onToggleExpand: { toggleExpanded("ag-claude") },
@@ -155,14 +162,36 @@ struct ContentView: View {
         }
     }
 
+    // No withAnimation: the popover resizes to fit, and animating that frame by frame stutters.
+    // The chevron animates on its own, which is enough to show what changed.
     private func toggleExpanded(_ id: String) {
-        withAnimation(.easeOut(duration: 0.18)) {
-            if expanded.contains(id) {
-                expanded.remove(id)
-            } else {
-                expanded.insert(id)
+        if expanded.contains(id) {
+            expanded.remove(id)
+        } else {
+            expanded.insert(id)
+        }
+    }
+
+    /// "Gemini 79% · Claude 35%": the pools that still have room, for a card whose week is used up.
+    private func stillAvailable(excluding id: String) -> String? {
+        var parts: [String] = []
+        if id != "claude", let d = service.usageData, d.weeklyPercentage < 1 {
+            parts.append("Claude \(Int(((1 - max(d.sessionPercentage, d.weeklyPercentage)) * 100).rounded()))%")
+        }
+        for (pid, raw, name) in [("ag-gemini", "Gemini Models", "AG Gemini"), ("ag-claude", "Claude and GPT models", "AG Claude")] where pid != id {
+            if let g = agy.usage?.group(named: raw), !g.weekUsedUp {
+                let used = max(g.fiveHour?.used ?? 0, g.weekly?.used ?? 0)
+                parts.append("\(name) \(Int(((1 - used) * 100).rounded()))%")
             }
         }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// "▲ 12:00" when the window was opened by prewarm, "● 12:00" when opened by hand.
+    private func openerMark(byPrewarm: Bool, start: Date) -> (mark: String, help: String) {
+        let t = PoolFormatting.hhmm(start)
+        return byPrewarm ? ("▲ " + t, "Window opened by prewarm at \(t)")
+                         : ("● " + t, "Window opened by your own use at \(t)")
     }
 
     // MARK: - Pool builders
@@ -170,11 +199,10 @@ struct ContentView: View {
     private var claudePool: QuotaPool {
         let data = service.usageData
         let aw = autowake.services["claude"]
-        var opener: String?
+        var opener: (mark: String, help: String)?
         if let data, data.sessionPercentage > 0, let reset = data.resetDate {
             let start = reset.addingTimeInterval(-5 * 3600)
-            let byPrewarm = aw?.opened(windowStart: start) ?? false
-            opener = (byPrewarm ? "Prewarm " : "Hand ") + PoolFormatting.hhmm(start)
+            opener = openerMark(byPrewarm: aw?.opened(windowStart: start) ?? false, start: start)
         }
         return QuotaPool(
             id: "claude",
@@ -189,7 +217,7 @@ struct ContentView: View {
             sessionUsed: data?.sessionPercentage,
             sessionReset: data?.resetDate,
             sessionResetText: data?.sessionResetLabel,
-            sessionDetail: data.flatMap { resetDetail($0.resetDate) },
+            sessionDetail: [data.flatMap { resetDetail($0.resetDate) }, opener?.help].compactMap { $0 }.joined(separator: "\n"),
             weeklyUsed: data?.weeklyPercentage,
             weeklyReset: data?.weeklyResetDate,
             weeklyResetText: data?.weeklyResetLabel,
@@ -199,8 +227,10 @@ struct ContentView: View {
             pendingAt: nil,
             pendingKind: nil,
             lastDetectionAt: nil,
-            openerText: opener,
+            openerText: opener?.mark,
             runOutETA: nil,
+            weekUsedUp: (data?.weeklyPercentage ?? 0) >= 1,
+            stillAvailable: stillAvailable(excluding: "claude"),
             autowake: aw,
             suggestion: habits.providers["claude"]?.suggest
         )
@@ -217,11 +247,10 @@ struct ContentView: View {
         let g = agy.usage?.group(named: rawGroupName)
         let aw = autowake.services["antigravity"]
         let flags = aw?.groups[groupKey]
-        var opener: String?
+        var opener: (mark: String, help: String)?
         if let g, let five = g.fiveHour, five.used > 0, let reset = five.resetDate {
             let start = reset.addingTimeInterval(-5 * 3600)
-            let byPrewarm = aw?.opened(windowStart: start) ?? false
-            opener = (byPrewarm ? "Prewarm " : "Hand ") + PoolFormatting.hhmm(start)
+            opener = openerMark(byPrewarm: aw?.opened(windowStart: start) ?? false, start: start)
         }
         return QuotaPool(
             id: id,
@@ -236,18 +265,20 @@ struct ContentView: View {
             sessionUsed: g?.fiveHour?.used,
             sessionReset: g?.fiveHour?.resetDate,
             sessionResetText: g?.fiveHour?.sessionResetLabel,
-            sessionDetail: g.flatMap { resetDetail($0.fiveHour?.resetDate) },
+            sessionDetail: [g.flatMap { resetDetail($0.fiveHour?.resetDate) }, opener?.help].compactMap { $0 }.joined(separator: "\n"),
             weeklyUsed: g?.weekly?.used,
             weeklyReset: g?.weekly?.resetDate,
             weeklyResetText: g?.weekly?.weeklyResetLabel,
             weeklyDetail: g.flatMap { resetDetail($0.weekly?.resetDate) },
             dailyEnabled: flags?.daily ?? false,
-            weeklyEnabled: showWeeklySwitch ? (flags?.weekly ?? true) : nil,
+            weeklyEnabled: showWeeklySwitch ? (flags?.weekly ?? false) : nil,
             pendingAt: flags?.pendingAt,
             pendingKind: flags?.pendingKind,
             lastDetectionAt: flags?.lastDetectionAt,
-            openerText: opener,
+            openerText: opener?.mark,
             runOutETA: g.flatMap { agy.runOut(for: $0) },
+            weekUsedUp: g?.weekUsedUp ?? false,
+            stillAvailable: stillAvailable(excluding: id),
             autowake: aw,
             suggestion: habits.providers["antigravity"]?.suggest
         )
@@ -448,19 +479,6 @@ struct ContentView: View {
         .padding(.vertical, 32)
     }
 
-    private var tipsSection: some View {
-        Group {
-            if let tips = service.usageData?.currentTips, !tips.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(tips.enumerated()), id: \.offset) { _, tip in
-                        TipRowView(tip: tip)
-                    }
-                }
-                .padding(.horizontal, 2)
-            }
-        }
-    }
-
     private var agySessionsBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Sessions").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
@@ -535,6 +553,15 @@ struct ContentView: View {
 
     // MARK: - Footer
 
+    /// Set when the Mac mini's 15-minute Antigravity poll has not succeeded for over an hour.
+    private var pollingProblem: String? {
+        guard let aw = autowake.services["antigravity"], aw.watchLoaded || aw.watchLastPoll != nil else { return nil }
+        let lastOK = aw.watchLastOkPoll
+        let stale = lastOK.map { Date().timeIntervalSince($0) > 3600 } ?? (aw.watchLastError != nil)
+        guard stale else { return nil }
+        return "Mac mini quota check failing" + (lastOK.map { " since \(PoolFormatting.shortOrTime($0))" } ?? "")
+    }
+
     private var footer: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
@@ -551,9 +578,12 @@ struct ContentView: View {
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
                 }
-                Text("Refreshes every \(refreshIntervalLabel)  ·  Right-click icon to change")
-                    .font(.system(size: 9))
-                    .foregroundStyle(Color.primary.opacity(0.25))
+                if let note = pollingProblem {
+                    Label(note, systemImage: "exclamationmark.circle")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.orange)
+                        .help("The Mac mini checks Antigravity quotas every 15 minutes to catch resets. Details: prewarm agy")
+                }
             }
 
             Spacer()
@@ -589,4 +619,9 @@ struct ContentView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }
+}
+
+private struct ContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
