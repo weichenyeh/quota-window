@@ -359,6 +359,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
             guard let self else { return }
             ContentView.renderWithoutScroll = true
+            if let j = args.firstIndex(of: "--expand"), j + 1 < args.count {
+                ContentView.initiallyExpanded = Set(args[j + 1].split(separator: ",").map(String.init))
+            }
             let view = ContentView()
                 .environmentObject(self.service)
                 .environmentObject(self.updater)

@@ -30,9 +30,17 @@ struct QuotaPool: Identifiable {
     var openerText: String?
     var runOutETA: Date?
     var weekUsedUp: Bool = false
-    var stillAvailable: String?      // other pools with room left, shown when this week is used up
+    var stillAvailable: [PoolRoom] = []  // other pools with room left, shown when this week is used up
     var autowake: AutowakeStatus?
     var suggestion: [String: String]?
+}
+
+/// Another pool that still has quota, drawn with its own logo so "Claude" (subscription)
+/// and "Antigravity › Claude" never read alike.
+struct PoolRoom: Hashable {
+    var icon: String      // "claude" or "antigravity"
+    var name: String      // "" for the Claude subscription, "Gemini" / "Claude" inside Antigravity
+    var left: Int         // percent left
 }
 
 struct PoolCard<ExpandedContent: View>: View {
@@ -179,10 +187,20 @@ struct PoolCard<ExpandedContent: View>: View {
                     .font(.system(size: 11.5, weight: .medium))
             }
             .foregroundStyle(.secondary)
-            if let other = pool.stillAvailable {
-                Text("Still available: \(other)")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.tertiary)
+            if !pool.stillAvailable.isEmpty {
+                HStack(spacing: 8) {
+                    Text("Still available")
+                    ForEach(pool.stillAvailable, id: \.self) { r in
+                        HStack(spacing: 3) {
+                            if let img = ProviderIcon.brand(r.icon) {
+                                Image(nsImage: img).resizable().interpolation(.high).frame(width: 11, height: 11)
+                            }
+                            Text((r.name.isEmpty ? "" : r.name + " ") + "\(r.left)%")
+                        }
+                    }
+                }
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
