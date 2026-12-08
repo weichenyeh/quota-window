@@ -33,6 +33,7 @@ struct QuotaPool: Identifiable {
     var stillAvailable: [PoolRoom] = []  // other pools with room left, shown when this week is used up
     var autowake: AutowakeStatus?
     var suggestion: [String: String]?
+    var firstUse: [String: String]?  // usual first use, the basis of `suggestion`
 }
 
 /// Another pool that still has quota, drawn with its own logo so "Claude" (subscription)
@@ -475,8 +476,12 @@ struct PoolScheduleEditor: View {
             }
 
             if let s = pool.autowake {
-                timeRow("Weekdays", value: draftWeekday ?? s.weekday) { draftWeekday = shift(draftWeekday ?? s.weekday, by: $0) }
-                timeRow("Weekends", value: draftWeekend ?? s.weekend) { draftWeekend = shift(draftWeekend ?? s.weekend, by: $0) }
+                timeRow("Weekdays", value: draftWeekday ?? s.weekday, current: s.weekday, key: "weekday",
+                        step: { draftWeekday = shift(draftWeekday ?? s.weekday, by: $0) },
+                        take: { draftWeekday = $0 })
+                timeRow("Weekends", value: draftWeekend ?? s.weekend, current: s.weekend, key: "weekend",
+                        step: { draftWeekend = shift(draftWeekend ?? s.weekend, by: $0) },
+                        take: { draftWeekend = $0 })
 
                 let wd = draftWeekday ?? s.weekday
                 let we = draftWeekend ?? s.weekend
@@ -489,13 +494,6 @@ struct PoolScheduleEditor: View {
                             draftWeekday = nil
                             draftWeekend = nil
                         }
-                    }
-                } else if let sw = pool.suggestion?["weekday"], let se = pool.suggestion?["weekend"],
-                          sw != s.weekday || se != s.weekend {
-                    HStack {
-                        Spacer()
-                        smallButton("Use suggested \(sw) / \(se)") { draftWeekday = sw; draftWeekend = se }
-                            .help("From Patterns · 7 days: four hours before your usual first use")
                     }
                 }
 
@@ -511,7 +509,7 @@ struct PoolScheduleEditor: View {
                         }
                     }
                     Spacer()
-                    smallButton("Prewarm now") {
+                    smallButton("Prewarm now", symbol: "paperplane") {
                         if let g = pool.groupKey {
                             autowake.perform(pool.serviceKey, ["now", g])
                         } else {
@@ -533,12 +531,26 @@ struct PoolScheduleEditor: View {
         }
     }
 
-    private func timeRow(_ label: String, value: String?, step: @escaping (Int) -> Void) -> some View {
+    private func timeRow(_ label: String, value: String?, current: String?, key: String,
+                         step: @escaping (Int) -> Void, take: @escaping (String) -> Void) -> some View {
         HStack(spacing: 6) {
             Text(label).font(.system(size: 11)).foregroundStyle(.tertiary).frame(width: 66, alignment: .leading)
             stepButton("minus") { step(-30) }
             Text(value ?? "--:--").font(.system(size: 11.5, weight: .medium, design: .monospaced)).frame(width: 44)
             stepButton("plus") { step(30) }
+            // The suggested time sits beside the value it would replace; one click fills it in, Apply sends it.
+            if let sug = pool.suggestion?[key], sug != value {
+                Button { take(sug) } label: {
+                    Text("suggested \(sug)")
+                        .font(.system(size: 10.5))
+                        .underline(true, color: Color.secondary.opacity(0.4))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 4)
+                .help(pool.firstUse?[key].map { "You usually start around \($0); prewarming four hours earlier makes the first window reset about an hour into your work, so a fresh one covers the rest. Click to fill in, then Apply." }
+                      ?? "Four hours before your usual first use. Click to fill in, then Apply.")
+            }
             Spacer()
         }
     }
@@ -553,9 +565,13 @@ struct PoolScheduleEditor: View {
         .disabled(busy)
     }
 
-    private func smallButton(_ title: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
+    private func smallButton(_ title: String, symbol: String? = nil, prominent: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 11, weight: .medium))
+            HStack(spacing: 4) {
+                if let symbol { Image(systemName: symbol).font(.system(size: 10)) }
+                Text(title)
+            }
+            .font(.system(size: 11, weight: .medium))
                 .padding(.horizontal, 9).padding(.vertical, 4)
                 .background(RoundedRectangle(cornerRadius: 6)
                     .fill(prominent ? Color.accentColor.opacity(0.85) : Color.primary.opacity(0.08)))
