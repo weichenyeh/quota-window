@@ -266,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if agyAge > 30 { agy.refresh() }
             autowake.refresh()
             agySessions.refresh()
+            NotificationCenter.default.post(name: .quotaWindowWillShow, object: nil)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
