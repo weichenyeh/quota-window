@@ -28,6 +28,7 @@ struct AutowakeStatus {
     var models: [String: String] = [:]     // group → model used by the newest run
     var groups: [String: PoolFlags] = [:]  // "Gemini" / "Claude"
     var watchLastPoll: Date?
+    var watchLastOkPoll: Date?
     var watchLastError: String?
     var watchLoaded: Bool = true
     var catalogCount: Int?
@@ -230,6 +231,7 @@ final class AutowakeService: ObservableObject {
             }
             if let w = s["watch"] as? [String: Any] {
                 status.watchLastPoll = date(w["last_poll"])
+                status.watchLastOkPoll = date(w["last_ok_poll"])
                 status.watchLastError = w["last_error"] as? String
                 status.watchLoaded = (w["agent_loaded"] as? Bool) ?? true
             }

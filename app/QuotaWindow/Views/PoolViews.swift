@@ -23,12 +23,14 @@ struct QuotaPool: Identifiable {
     var weeklyDetail: String?
 
     var dailyEnabled: Bool
-    var weeklyEnabled: Bool?         // nil hides the Weekly switch (Claude & AG › Claude)
+    var weeklyEnabled: Bool?         // nil hides the On-reset switch (Claude subscription)
     var pendingAt: Date?
     var pendingKind: String?
     var lastDetectionAt: Date?
     var openerText: String?
     var runOutETA: Date?
+    var weekUsedUp: Bool = false
+    var stillAvailable: String?      // other pools with room left, shown when this week is used up
     var autowake: AutowakeStatus?
     var suggestion: [String: String]?
 }
@@ -40,13 +42,16 @@ struct PoolCard<ExpandedContent: View>: View {
     let onToggleExpand: () -> Void
     let onRetryLogin: (() -> Void)?
     @ViewBuilder let expandedContent: () -> ExpandedContent
+    @State private var headerHover = false
 
     private var busy: Bool { autowake.busy.contains(pool.serviceKey) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             headerRow
-            if pool.hasData {
+            if pool.hasData && pool.weekUsedUp {
+                usedUpBlock
+            } else if pool.hasData {
                 barsBlock
                 DayTimeline(
                     accent: pool.accent,
@@ -107,13 +112,23 @@ struct PoolCard<ExpandedContent: View>: View {
                         .lineLimit(1)
                         .layoutPriority(1)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(headerHover ? .primary : .secondary)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .animation(.easeOut(duration: 0.15), value: isExpanded)
                 }
+                .padding(.horizontal, 5)
+                .padding(.vertical, 3)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.primary.opacity(headerHover ? 0.07 : 0))
+                )
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.leading, -5)
+            .onHover { headerHover = $0 }
+            .help(isExpanded ? "Collapse" : "Show schedule and details")
 
             Spacer(minLength: 4)
 
@@ -124,10 +139,10 @@ struct PoolCard<ExpandedContent: View>: View {
             }
 
             switchChip(
-                label: "Daily",
-                symbol: pool.dailyEnabled ? "sunrise.fill" : "sunrise",
+                label: pool.autowake?.todaySlot().map(PoolFormatting.hhmm) ?? "Daily",
+                symbol: "clock",
                 on: pool.dailyEnabled,
-                helpText: "Daily prewarm: warm the 5-hour window at your weekday/weekend time"
+                helpText: dailyHelp
             ) {
                 if let g = pool.groupKey {
                     autowake.perform(pool.serviceKey, ["group", g, "daily", pool.dailyEnabled ? "off" : "on"])
@@ -138,15 +153,39 @@ struct PoolCard<ExpandedContent: View>: View {
 
             if let weeklyOn = pool.weeklyEnabled, let g = pool.groupKey {
                 switchChip(
-                    label: "Weekly",
-                    symbol: "arrow.triangle.2.circlepath",
+                    label: "On reset",
+                    symbol: "bolt",
                     on: weeklyOn,
-                    helpText: "Weekly continuation: restart the weekly window when idle or reset (waits for slot if within 5h before it)"
+                    helpText: "\(weeklyOn ? "On" : "Off"): when the weekly quota resets, send one request so the new week starts right away (waits for the prewarm time if it is less than 5 hours away)"
                 ) {
                     autowake.perform(pool.serviceKey, ["group", g, "weekly", weeklyOn ? "off" : "on"])
                 }
             }
         }
+    }
+
+    private var dailyHelp: String {
+        let state = pool.dailyEnabled ? "On" : "Off"
+        guard let s = pool.autowake else { return "\(state): prewarm the 5-hour window at a set time" }
+        return "\(state): prewarm the 5-hour window at \(s.weekday ?? "–") on weekdays, \(s.weekend ?? "–") on weekends"
+    }
+
+    private var usedUpBlock: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 5) {
+                Image(systemName: "hourglass")
+                    .font(.system(size: 10.5))
+                Text("Week used up" + (pool.weeklyReset.map { " · back \(Calendar.current.isDateInToday($0) ? PoolFormatting.hhmm($0) : PoolFormatting.weekdayTime($0))" } ?? ""))
+                    .font(.system(size: 11.5, weight: .medium))
+            }
+            .foregroundStyle(.secondary)
+            if let other = pool.stillAvailable {
+                Text("Still available: \(other)")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func switchChip(
@@ -253,8 +292,9 @@ struct PoolBarRow: View {
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
                 }
-                Text("\(Int((progress * 100).rounded()))%")
+                (Text("\(Int((progress * 100).rounded()))%")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
+                 + Text(" used").font(.system(size: 9.5)))
                     .foregroundStyle(.secondary)
             }
 
@@ -366,6 +406,7 @@ struct DayTimeline: View {
                 }
             }
             .frame(height: 16)
+            .help("▲ prewarm time · shaded band = current 5-hour window, ending at its reset · dark line = now")
 
             HStack {
                 ForEach([0, 6, 12, 18, 24], id: \.self) { h in
@@ -522,6 +563,13 @@ enum PoolFormatting {
     static func shortDate(_ d: Date) -> String {
         let f = DateFormatter()
         f.dateFormat = "M/d HH:mm"
+        return f.string(from: d)
+    }
+
+    static func weekdayTime(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEE HH:mm"
         return f.string(from: d)
     }
 

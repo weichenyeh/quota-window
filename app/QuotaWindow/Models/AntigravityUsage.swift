@@ -24,7 +24,8 @@ struct AntigravityWindow {
     var weeklyResetLabel: String? {
         guard let date = resetDate else { return "Not started" }
         let f = DateFormatter()
-        f.dateFormat = "EEE h:mm a"
+        f.dateFormat = "EEE HH:mm"
+        f.locale = Locale(identifier: "en_US_POSIX")
         return "Resets \(f.string(from: date))"
     }
 }
@@ -34,6 +35,9 @@ struct AntigravityGroup: Identifiable {
     var name: String
     var fiveHour: AntigravityWindow?
     var weekly: AntigravityWindow?
+    /// agy reports the five-hour limit as `disabled` once the weekly quota is used up.
+    var fiveHourDisabled = false
+    var weekUsedUp: Bool { fiveHourDisabled || (weekly.map { $0.remaining <= 0 } ?? false) }
     var id: String { name }
 }
 
@@ -56,6 +60,15 @@ struct AntigravityUsage {
 
         for line in text.split(whereSeparator: \.isNewline) {
             let cols = line.split(separator: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
+            if cols.count >= 3, cols[2].lowercased() == "disabled", cols[1].lowercased().contains("five hour") {
+                let name = cols[0]
+                if byName[name] == nil {
+                    order.append(name)
+                    byName[name] = AntigravityGroup(name: name)
+                }
+                byName[name]?.fiveHourDisabled = true
+                continue
+            }
             guard cols.count >= 4,
                   let pct = Double(cols[2].replacingOccurrences(of: "%", with: "")) else { continue }
             var reset = iso.date(from: cols[3])

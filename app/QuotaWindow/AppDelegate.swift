@@ -101,11 +101,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let u = agy.usage {
             var agParts: [String] = []
-            if let g = u.group(named: "Gemini Models")?.fiveHour {
-                agParts.append("G \(Int((g.used * 100).rounded()))%")
-            }
-            if let c = u.group(named: "Claude and GPT models")?.fiveHour {
-                agParts.append("C \(Int((c.used * 100).rounded()))%")
+            // A pool whose week is used up shows "–", so it reads as "no quota" rather than vanishing.
+            for (raw, letter) in [("Gemini Models", "G"), ("Claude and GPT models", "C")] {
+                guard let grp = u.group(named: raw) else { continue }
+                if grp.weekUsedUp {
+                    agParts.append("\(letter) –")
+                } else if let five = grp.fiveHour {
+                    agParts.append("\(letter) \(Int((five.used * 100).rounded()))%")
+                }
             }
             if !agParts.isEmpty {
                 items.append(.init(icon: "antigravity", text: agParts.joined(separator: " · ")))
@@ -355,6 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let out = URL(fileURLWithPath: args[i + 1])
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
             guard let self else { return }
+            ContentView.renderWithoutScroll = true
             let view = ContentView()
                 .environmentObject(self.service)
                 .environmentObject(self.updater)
