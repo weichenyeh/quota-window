@@ -50,9 +50,13 @@ struct AutowakeStatus {
     }
 
     /// Whether a window that started at `start` was opened by this prewarm run.
-    func opened(windowStart start: Date) -> Bool {
-        guard lastOK, let t = lastTime else { return false }
-        return abs(t.timeIntervalSince(start)) < 15 * 60
+    /// True when a request from the Mac mini (the daily prewarm, or an On-reset send for `group`)
+    /// landed within 15 minutes of when this window began.
+    func opened(windowStart start: Date, group: String? = nil) -> Bool {
+        let near: (Date?) -> Bool = { t in t.map { abs($0.timeIntervalSince(start)) < 15 * 60 } ?? false }
+        if lastOK && near(lastTime) { return true }
+        if let g = group.flatMap({ groups[$0] }), g.lastFireOK == true, near(g.lastFireTime) { return true }
+        return false
     }
 
     /// Next scheduled run after `now`, or nil when off.

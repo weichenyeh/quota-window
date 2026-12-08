@@ -194,7 +194,7 @@ struct ContentView: View {
     /// "▲ 12:00" when the window was opened by prewarm, "● 12:00" when opened by hand.
     private func openerMark(byPrewarm: Bool, start: Date) -> (mark: String, help: String) {
         let t = PoolFormatting.hhmm(start)
-        return byPrewarm ? ("▲ " + t, "Window opened by prewarm at \(t)")
+        return byPrewarm ? ("▲ " + t, "Window opened by the Mac mini at \(t)")
                          : ("● " + t, "Window opened by your own use at \(t)")
     }
 
@@ -255,7 +255,7 @@ struct ContentView: View {
         var opener: (mark: String, help: String)?
         if let g, let five = g.fiveHour, five.used > 0, let reset = five.resetDate {
             let start = reset.addingTimeInterval(-5 * 3600)
-            opener = openerMark(byPrewarm: aw?.opened(windowStart: start) ?? false, start: start)
+            opener = openerMark(byPrewarm: aw?.opened(windowStart: start, group: groupKey) ?? false, start: start)
         }
         return QuotaPool(
             id: id,
@@ -351,15 +351,6 @@ struct ContentView: View {
 
     @ViewBuilder
     private func agExpandedDetails(groupKey: String, showShared: Bool) -> some View {
-        let aw = autowake.services["antigravity"]
-        // Which model the prewarm sends to belongs with the schedule, as one line.
-        if let model = aw?.models[groupKey] {
-            Text("Prewarms with \(model)" + (aw?.catalogCount.map { " · picked from \($0) models" } ?? ""))
-                .font(.system(size: 10.5))
-                .foregroundStyle(.tertiary)
-                .help("Each prewarm checks the model list and sends one short request to the lightest model in this pool.")
-        }
-        if let p = aw { modelChanges(p) }
         if showShared {
             if !agySessions.sessions.isEmpty {
                 Divider().opacity(0.3).padding(.vertical, 2)
@@ -525,22 +516,6 @@ struct ContentView: View {
                     .foregroundStyle(left < 60 ? .orange : .green)
             } else {
                 Text("cold").font(.system(size: 10, weight: .medium)).foregroundStyle(.blue)
-            }
-        }
-    }
-
-    /// Only shown in the week after the model list changed: what appeared and what went away.
-    @ViewBuilder private func modelChanges(_ p: AutowakeStatus) -> some View {
-        if let when = p.catalogChangedAt, Date().timeIntervalSince(when) < 7 * 86400,
-           !(p.catalogAdded.isEmpty && p.catalogRemoved.isEmpty) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Model list changed \(PoolFormatting.shortDate(when))").font(.system(size: 10.5)).foregroundStyle(.secondary)
-                ForEach(p.catalogRemoved, id: \.self) {
-                    Text("− \($0)").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.orange)
-                }
-                ForEach(p.catalogAdded, id: \.self) {
-                    Text("+ \($0)").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(.green)
-                }
             }
         }
     }
