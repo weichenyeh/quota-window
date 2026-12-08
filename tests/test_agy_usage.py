@@ -47,5 +47,48 @@ class ParseUsage(unittest.TestCase):
             a.parse_usage("")
 
 
+TZ = a.dt.timezone(a.dt.timedelta(hours=8))
+
+
+def at(text):
+    return a.dt.datetime.fromisoformat(text).replace(tzinfo=TZ)
+
+
+def snap(weekly, weekly_reset, five=100, five_reset=None):
+    return {"weekly": weekly, "weekly_reset": weekly_reset and at(weekly_reset),
+            "five": five, "five_reset": five_reset and at(five_reset)}
+
+
+class DetectEarlyReset(unittest.TestCase):
+    """臨時重置：週額度提前回滿，而原本的重置時間還沒到。"""
+
+    def test_early_weekly_reset_is_detected(self):
+        prev = {"Claude": snap(30, "2026-12-12T20:00")}
+        cur = {"Claude": snap(100, None)}
+        self.assertEqual(a.detect(prev, cur, at("2026-12-10T09:00")), [("Claude", "weekly")])
+
+    def test_natural_weekly_reset_is_not_early(self):
+        prev = {"Claude": snap(0, "2026-12-08T20:26")}
+        cur = {"Claude": snap(100, None)}
+        self.assertEqual(a.detect(prev, cur, at("2026-12-08T20:34")), [])
+
+    def test_early_five_hour_reset_is_detected(self):
+        prev = {"Gemini": snap(50, "2026-12-13T09:00", five=40, five_reset="2026-12-10T13:00")}
+        cur = {"Gemini": snap(50, "2026-12-13T09:00", five=100)}
+        self.assertEqual(a.detect(prev, cur, at("2026-12-10T10:00")), [("Gemini", "five_hour")])
+
+
+class PollRightAfterReset(unittest.TestCase):
+    def test_reset_before_next_poll_gets_its_own_poll(self):
+        cur = {"Claude": snap(0, "2026-12-08T20:26:06")}
+        target = a.watch_at_target(cur, {"Claude": {"weekly": True}}, at("2026-12-08T20:18:00"))
+        self.assertEqual(target, at("2026-12-08T20:28"))
+
+    def test_off_or_far_reset_gets_none(self):
+        cur = {"Claude": snap(0, "2026-12-08T20:26:06")}
+        self.assertIsNone(a.watch_at_target(cur, {"Claude": {"weekly": False}}, at("2026-12-08T20:18:00")))
+        self.assertIsNone(a.watch_at_target(cur, {"Claude": {"weekly": True}}, at("2026-12-08T19:00:00")))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -28,12 +28,14 @@ from pathlib import Path
 
 LABEL = "com.yeh.agy-autowake"
 ONCE_LABEL = LABEL + ".once"
+WATCH_AT_LABEL = LABEL + ".watch-at"
 WATCH_LABEL = LABEL + ".watch"
 ROOT = Path(os.environ.get("AGY_AUTOWAKE_ROOT") or str(Path.home() / ".agy-autowake"))
 AGENTS_DIR = Path(os.environ.get("AGY_AUTOWAKE_AGENTS_DIR") or str(Path.home() / "Library" / "LaunchAgents"))
 INSTALLED = ROOT / "bin" / "agy_autowake.py"
 PLIST = AGENTS_DIR / (LABEL + ".plist")
 ONCE_PLIST = AGENTS_DIR / (ONCE_LABEL + ".plist")
+WATCH_AT_PLIST = AGENTS_DIR / (WATCH_AT_LABEL + ".plist")
 WATCH_PLIST = AGENTS_DIR / (WATCH_LABEL + ".plist")
 CONFIG = ROOT / "config.json"
 RESULT = ROOT / "last-run.json"
@@ -791,7 +793,15 @@ def watch(dry_run=False, usage_file=None, now=None):
             for g in succeeded:
                 pending_after.pop(g, None)
 
+    watch_at = None
+    if not dry_run:
+        try:
+            watch_at = schedule_watch_at(cur, flags, now_dt)
+        except Exception:
+            watch_at = None
+
     report = {
+        "watch_at": watch_at.isoformat(timespec="minutes") if watch_at else None,
         "polled_at": polled_at,
         "last_ok_poll": polled_at,
         "groups": cur_serial,
@@ -1050,6 +1060,53 @@ def change_time(value):
         return
     parse_time(value)
     install(value)
+
+
+def watch_at_target(cur, flags, now):
+    """下一輪輪詢前若有開啟 On reset 的組要週重置，回傳重置後一到兩分鐘的整分時刻。"""
+    target = None
+    horizon = now + dt.timedelta(seconds=WATCH_INTERVAL + 60)
+    for group, info in (cur or {}).items():
+        reset = info.get("weekly_reset")
+        if flags.get(group, {}).get("weekly") and reset and now < reset <= horizon:
+            at = (reset + dt.timedelta(minutes=1)).astimezone(now.tzinfo)
+            at = at.replace(second=0, microsecond=0) + dt.timedelta(minutes=1)
+            target = at if target is None else min(target, at)
+    return target
+
+
+def schedule_watch_at(cur, flags, now):
+    """週重置落在下一輪輪詢之前時，排一次重置後 1 分鐘的輪詢，讓 On reset 不必等滿 15 分鐘。
+
+    已過時的單次輪詢在這裡卸載；每輪輪詢都重新判斷，所以最多只留一個。
+    """
+    target = watch_at_target(cur, flags, now)
+    domain = "gui/" + str(os.getuid())
+    if WATCH_AT_PLIST.exists():
+        try:
+            prev = plistlib.loads(WATCH_AT_PLIST.read_bytes()).get("StartCalendarInterval") or {}
+            prev_at = now.replace(month=prev["Month"], day=prev["Day"], hour=prev["Hour"],
+                                  minute=prev["Minute"], second=0, microsecond=0)
+        except (ValueError, KeyError, OSError):
+            prev_at = None
+        if prev_at == target:
+            return target
+        subprocess.run(["launchctl", "bootout", domain + "/" + WATCH_AT_LABEL], capture_output=True)
+        WATCH_AT_PLIST.unlink(missing_ok=True)
+    if target is None:
+        return None
+    config = {"Label": WATCH_AT_LABEL,
+              "ProgramArguments": ["/usr/bin/python3", str(INSTALLED), "watch"],
+              "StartCalendarInterval": {"Month": target.month, "Day": target.day,
+                                        "Hour": target.hour, "Minute": target.minute},
+              "RunAtLoad": False,
+              "EnvironmentVariables": {"HOME": str(Path.home()),
+                                       "PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
+              "StandardOutPath": str(WATCH_LOG), "StandardErrorPath": str(WATCH_LOG)}
+    with WATCH_AT_PLIST.open("wb") as fh:
+        plistlib.dump(config, fh)
+    subprocess.run(["launchctl", "bootstrap", domain, str(WATCH_AT_PLIST)], capture_output=True)
+    return target
 
 
 def schedule_once(value):
