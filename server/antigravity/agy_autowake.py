@@ -230,7 +230,8 @@ def parse_usage(text):
         line = raw.strip()
         if not line or "\t" not in line:
             continue
-        cols = [c.strip() for c in line.split("\t")]
+        # 週視窗尚未開始時，重置時間那一欄是空的（行尾只剩 tab），不能先 strip 再切。
+        cols = [c.strip() for c in raw.rstrip("\r\n").split("\t")]
         # 週額度用完時，該組五小時欄位回 `disabled` 且沒有重置時間；記為無資料而非整輪失敗。
         if len(cols) >= 3 and cols[2].lower() == "disabled":
             group = USAGE_GROUP_MAP.get(cols[0], cols[0])
@@ -248,12 +249,15 @@ def parse_usage(text):
         except ValueError as exc:
             raise ValueError("agy /usage 百分比無效：" + cols[2]) from exc
         pct = int(pct_val) if pct_val.is_integer() else pct_val
-        try:
-            reset = parse_iso_dt(cols[3])
-        except ValueError as exc:
-            raise ValueError("agy /usage 重置時間無效：" + cols[3]) from exc
-        if reset.timestamp() < 86400:
+        if cols[3] == "":
             reset = None
+        else:
+            try:
+                reset = parse_iso_dt(cols[3])
+            except ValueError as exc:
+                raise ValueError("agy /usage 重置時間無效：" + cols[3]) from exc
+            if reset.timestamp() < 86400:
+                reset = None
 
         group = USAGE_GROUP_MAP.get(cols[0], cols[0])
         entry = groups.setdefault(group, {

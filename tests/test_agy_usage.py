@@ -38,6 +38,14 @@ class ParseUsage(unittest.TestCase):
         self.assertIsNone(u["Claude"]["weekly_reset"])
         self.assertIsNone(u["Claude"]["five_reset"])
 
+    def test_empty_reset_means_not_started(self):
+        # 2026-12-15 20:36 Antigravity › Claude 週重置後的真實輸出：重置時間欄為空
+        u = load("reset-empty")
+        self.assertEqual(u["Claude"]["weekly"], 100)
+        self.assertIsNone(u["Claude"]["weekly_reset"])
+        self.assertIsNone(u["Claude"]["five_reset"])
+        self.assertIsNotNone(u["Gemini"]["weekly_reset"])
+
     def test_unknown_value_is_rejected(self):
         with self.assertRaises(ValueError):
             a.parse_usage("Gemini Models\tWeekly Limit Remaining\tsoon\t2026-12-13T01:08:15Z\n")

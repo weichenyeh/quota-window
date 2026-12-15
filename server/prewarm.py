@@ -328,20 +328,64 @@ def doctor():
     return 0 if not missing else 1
 
 
+NOW_LABEL = "com.yeh.prewarm.now"
+
+
+def run_in_login_session(cmd, timeout=240):
+    """在 Mac mini 的登入階段裡執行 cmd，等它結束並轉印輸出。
+
+    從 SSH 進來時讀不到 GUI Keychain，agy 與 claude 都會以為沒登入而卡在登入提示；
+    交給 launchd 的 gui 網域執行，就和每日排程走同一條路。已在登入階段時直接執行。
+    """
+    if not os.environ.get("SSH_CONNECTION"):
+        return subprocess.run(cmd).returncode
+    import time
+    domain = "gui/" + str(os.getuid())
+    target = domain + "/" + NOW_LABEL
+    out = Path(tempfile.mkdtemp(prefix="prewarm-now-")) / "out.log"
+    plist = HOME / "Library/LaunchAgents" / (NOW_LABEL + ".plist")
+    subprocess.run(["launchctl", "bootout", target], capture_output=True)
+    with plist.open("wb") as fh:
+        plistlib.dump({"Label": NOW_LABEL, "ProgramArguments": list(cmd), "RunAtLoad": True,
+                       "EnvironmentVariables": {"HOME": str(HOME),
+                                                "PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
+                       "StandardOutPath": str(out), "StandardErrorPath": str(out)}, fh)
+    rc = None
+    try:
+        subprocess.run(["launchctl", "bootstrap", domain, str(plist)], check=True)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            time.sleep(2)
+            info = subprocess.run(["launchctl", "print", target], capture_output=True, text=True).stdout
+            m = re.search(r"last exit code = (\d+)", info)
+            if m and "state = running" not in info:
+                rc = int(m.group(1))
+                break
+    finally:
+        subprocess.run(["launchctl", "bootout", target], capture_output=True)
+        plist.unlink(missing_ok=True)
+        if out.exists():
+            sys.stdout.write(out.read_text())
+    if rc is None:
+        print("prewarm now：登入階段裡的執行逾時（" + str(timeout) + " 秒）", file=sys.stderr)
+        return 1
+    return rc
+
+
 def now(svc, extra=()):
     s = SERVICES[svc]
     if svc == "antigravity":
-        return subprocess.run(s["run"] + list(extra)).returncode
+        return run_in_login_session(s["run"] + list(extra))
     if extra:
         raise SystemExit(svc + " 不支援指定群組")
     if not get_enabled(svc):
         # Claude runner skips while switched off; turn it on just for this one run.
         set_enabled(svc, True)
         try:
-            return subprocess.run(s["run"]).returncode
+            return run_in_login_session(s["run"])
         finally:
             set_enabled(svc, False)
-    return subprocess.run(s["run"]).returncode
+    return run_in_login_session(s["run"])
 
 
 def set_group(svc, args):
