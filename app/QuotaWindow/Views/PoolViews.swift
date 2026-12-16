@@ -141,6 +141,13 @@ struct PoolCard<ExpandedContent: View>: View {
 
             Spacer(minLength: 4)
 
+            if let help = signInSoonHelp {
+                Image(systemName: "key.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.orange)
+                    .help(help)
+            }
+
             if busy {
                 ProgressView()
                     .scaleEffect(0.45)
@@ -171,6 +178,19 @@ struct PoolCard<ExpandedContent: View>: View {
                 }
             }
         }
+    }
+
+    /// Shown only while the Mac mini's login is about to end; nothing at all otherwise.
+    private var signInSoonHelp: String? {
+        guard let s = pool.autowake, s.authState == "ok", s.signInWarning != nil else { return nil }
+        let f = DateFormatter(); f.dateFormat = "MMM d"; f.locale = Locale(identifier: "en_US")
+        let span: String
+        switch (s.signInEarly, s.signInLate) {
+        case let (a?, b?) where a != b: span = "between \(f.string(from: a)) and \(f.string(from: b))"
+        case let (a?, _): span = "on \(f.string(from: a))"
+        default: span = "any day now"
+        }
+        return "Mac mini sign-in ends \(span) — screen-share in and run claude auth login"
     }
 
     private var dailyHelp: String {
@@ -274,7 +294,7 @@ struct PoolCard<ExpandedContent: View>: View {
             .foregroundStyle(pool.accent)
         }
         if let problem = pool.autowake?.authProblem {
-            Label(problem, systemImage: "person.crop.circle.badge.exclamationmark")
+            Label(problem, systemImage: "key.slash")
                 .font(.system(size: 10.5))
                 .foregroundStyle(.red)
         }

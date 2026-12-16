@@ -25,6 +25,12 @@ struct AutowakeStatus {
     /// Sign-in on the Mac mini, checked inside its login session (never over SSH):
     /// ok / needs_sign_in / no_session (check hasn't run: nobody logged in) / error / unknown
     var authState: String = "unknown"
+    /// End of the Mac mini's claude.ai login: it ends somewhere between these two days
+    /// (from `claude auth status --text`). Using Claude does not extend it.
+    var signInEarly: Date?
+    var signInLate: Date?
+    /// Set by the server from 3 days before `signInEarly`, the same rule that turns Kuma red.
+    var signInWarning: String?
     var models: [String: String] = [:]     // group → model used by the newest run
     var groups: [String: PoolFlags] = [:]  // "Gemini" / "Claude"
     var watchLastPoll: Date?
@@ -210,7 +216,13 @@ final class AutowakeService: ObservableObject {
                                         lastTime: date(last?["time"]),
                                         lastOutcome: last?["outcome"] as? String,
                                         lastDetail: last?["detail"] as? String)
-            status.authState = ((s["auth"] as? [String: Any])?["state"] as? String) ?? "unknown"
+            let auth = s["auth"] as? [String: Any]
+            status.authState = (auth?["state"] as? String) ?? "unknown"
+            let ends = auth?["sign_in_ends"] as? [String: Any]
+            let day = DateFormatter(); day.dateFormat = "yyyy-MM-dd"
+            status.signInEarly = (ends?["early"] as? String).flatMap(day.date(from:))
+            status.signInLate = (ends?["late"] as? String).flatMap(day.date(from:))
+            status.signInWarning = auth?["warning"] as? String
             status.models = (s["models"] as? [String: String]) ?? [:]
             if let rawGroups = s["groups"] as? [String: Any] {
                 var parsedGroups: [String: PoolFlags] = [:]

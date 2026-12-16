@@ -8,6 +8,7 @@
   prewarm now <service> [Gemini|Claude]                    立刻預熱一次（關掉時也會送）
   prewarm check                                            在登入階段檢查各家登入狀態（由 LaunchAgent 每 6 小時跑）
   prewarm doctor                                           這台 server 還缺什麼
+  prewarm sign-in-warning [claude]                         登入快到期時印出提醒（每日心跳用）
   prewarm install-check-agent                              安裝上面那個 LaunchAgent
 
 service: claude | antigravity
@@ -225,6 +226,11 @@ def check():
         logged = None
     result["claude"] = {"state": "ok" if logged else ("needs_sign_in" if logged is False else "error"),
                         "detail": "" if logged else out.strip()[-200:]}
+    if logged:
+        rc, out = run_quiet([str(BIN / "claude"), "auth", "status", "--text"])
+        ends = parse_sign_in_ends(out)
+        if ends:
+            result["claude"]["sign_in_ends"] = ends
 
     rc, out = run_quiet([str(BIN / "agy"), "-p", "/usage"], cwd=str(work))
     if "Limit Remaining" in out:
@@ -243,6 +249,54 @@ def check():
     return 0
 
 
+# ── sign-in end date ─────────────────────────────────────────────────────
+# A claude.ai login lasts about 30 days from /login, and using Claude does not extend it.
+# Claude Code ≥ 2.1.318 prints the end in `claude auth status --text`, e.g.
+#   Sign-in ends: between 2027-01-10 and 2027-01-13 (2027-01-13T06:07:08.484Z)
+# or says "any day now" / "may have ended". Signing in again before the earlier date is safe.
+# The unattended Mac mini only finds out when a ping fails, so the check stores the dates
+# and the daily heartbeat turns Kuma red SIGN_IN_WARN_DAYS before the earlier one.
+
+SIGN_IN_WARN_DAYS = 3
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def parse_sign_in_ends(text):
+    """{'line', 'early', 'late', 'until', 'urgent'} from `claude auth status --text`, or None."""
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line.lower().startswith("sign-in"):
+            continue
+        dates = _DATE.findall(line.split("(")[0])
+        until = re.search(r"\((\d{4}-\d{2}-\d{2}T[^)]+)\)", line)
+        low = line.lower()
+        return {"line": line,
+                "early": dates[0] if dates else None,
+                "late": dates[-1] if dates else None,
+                "until": until.group(1) if until else None,
+                "urgent": "any day now" in low or "may have ended" in low}
+    return None
+
+
+def sign_in_warning(entry, today=None):
+    """A short message when the stored login is about to end, else None."""
+    import datetime as dt
+    ends = (entry or {}).get("sign_in_ends")
+    if not ends:
+        return None
+    if ends.get("urgent"):
+        return "sign-in ending: %s -> fix: claude auth login" % ends.get("line", "")
+    early = ends.get("early")
+    if not early:
+        return None
+    today = today or dt.date.today()
+    early_day = dt.date.fromisoformat(early)
+    if today < early_day - dt.timedelta(days=SIGN_IN_WARN_DAYS):
+        return None
+    span = early if early == ends.get("late") else "%s and %s" % (early, ends.get("late"))
+    return "sign-in ends between %s -> fix: claude auth login" % span
+
+
 def auth_state(svc):
     """ok / needs_sign_in / error, or no_session when the check hasn't run lately."""
     import datetime as dt
@@ -258,7 +312,11 @@ def auth_state(svc):
     state = entry.get("state", "unknown")
     if age > CHECK_EVERY + 3600:
         state = "no_session"
-    return {"state": state, "checked_at": checked, "detail": entry.get("detail", "")}
+    out = {"state": state, "checked_at": checked, "detail": entry.get("detail", "")}
+    if state == "ok" and entry.get("sign_in_ends"):
+        out["sign_in_ends"] = entry["sign_in_ends"]
+        out["warning"] = sign_in_warning(entry)
+    return out
 
 
 def install_check_agent():
@@ -321,6 +379,10 @@ def doctor():
                 "no_session": "登入檢查太久沒跑：Mac mini 可能停在登入畫面",
                 "unknown": "還沒檢查過：prewarm install-check-agent"}.get(a["state"], a.get("detail", ""))
         add("%s 登入狀態（%s）" % (svc, a["state"]), a["state"] == "ok", hint)
+        if a.get("sign_in_ends"):
+            e = a["sign_in_ends"]
+            add("%s 登入到期（%s）" % (svc, e.get("line", "")), not a.get("warning"),
+                "螢幕分享進 Mac mini，在終端機執行 claude auth login")
     for item, ok, fix in rows:
         print(("OK  " if ok else "缺  ") + item + ("" if ok else "\n      → " + fix))
     missing = sum(1 for _, ok, _ in rows if not ok)
@@ -398,7 +460,7 @@ def set_group(svc, args):
 def main():
     ap = argparse.ArgumentParser(description="Quota-window prewarm for Claude and Antigravity")
     ap.add_argument("action", choices=("status", "on", "off", "set", "now", "group", "check", "doctor",
-                                       "install-check-agent"))
+                                       "install-check-agent", "sign-in-warning"))
     ap.add_argument("service", nargs="?", choices=tuple(SERVICES))
     ap.add_argument("times", nargs="*")
     ap.add_argument("--json", action="store_true")
@@ -410,6 +472,12 @@ def main():
         return doctor()
     if a.action == "install-check-agent":
         return install_check_agent()
+    if a.action == "sign-in-warning":
+        # Used by the daily heartbeat: prints the warning and exits 0 when the login ends soon.
+        msg = auth_state(a.service or "claude").get("warning")
+        if msg:
+            print(msg)
+        return 0 if msg else 1
     if a.action == "status":
         data = {svc: service_status(svc) for svc in ([a.service] if a.service else SERVICES)}
         if a.json:

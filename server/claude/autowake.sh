@@ -196,6 +196,26 @@ run_ping() {
     return 1
 }
 
+# ── Sign-in end date ──────────────────────────────────────────────────
+# The login lasts about 30 days and using Claude does not extend it, so the
+# first sign of expiry used to be a failed ping — or nothing at all while the
+# prewarm was switched off (2026-12-13 to 12-16). The 6-hourly sign-in check
+# stores the end date; when it is close, every heartbeat turns red with the
+# date in the message, whether the prewarm is on or off.
+SIGN_IN_WARNING=""
+if [ -x "$HOME/.quotawindow/prewarm.py" ]; then
+    SIGN_IN_WARNING="$(/usr/bin/python3 "$HOME/.quotawindow/prewarm.py" sign-in-warning claude 2>/dev/null || true)"
+fi
+
+report_ok() {
+    if [ -n "$SIGN_IN_WARNING" ]; then
+        log "WARNING: $SIGN_IN_WARNING"
+        kuma_push down "$1; $SIGN_IN_WARNING"
+    else
+        kuma_push up "$1"
+    fi
+}
+
 # ── Entry point ───────────────────────────────────────────────────────
 prune_logs
 
@@ -207,7 +227,7 @@ prune_logs
 # Claude is never called on this path, so being disabled costs no tokens.
 if [ "${ENABLED:-true}" != "true" ]; then
     log "Autowake is disabled (ENABLED=false in local.env) — Claude not called."
-    kuma_push up "disabled by user"
+    report_ok "disabled by user"
     exit 0
 fi
 
@@ -216,7 +236,7 @@ acquire_lock
 # run_ping is called as an `if` condition so `set -e` does not abort before
 # the failure has been reported. Its exit code is preserved for launchd.
 if run_ping; then
-    kuma_push up "ping ok"
+    report_ok "ping ok"
 else
     rc=$?
     kuma_push down "${PING_FAIL_REASON:-ping failed}"
