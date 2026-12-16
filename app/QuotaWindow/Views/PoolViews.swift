@@ -142,10 +142,15 @@ struct PoolCard<ExpandedContent: View>: View {
             Spacer(minLength: 4)
 
             if let help = signInSoonHelp {
-                Image(systemName: "key.fill")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.orange)
-                    .help(help)
+                HStack(spacing: 2) {
+                    Image(systemName: "key.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text(signInDaysLabel)
+                        .font(.system(size: 10, weight: .semibold))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(.orange)
+                .help(help)
             }
 
             if busy {
@@ -178,6 +183,14 @@ struct PoolCard<ExpandedContent: View>: View {
                 }
             }
         }
+    }
+
+    /// Days left before the earlier end date, the last safe day to sign in again: "3d", or "now".
+    private var signInDaysLabel: String {
+        guard let early = pool.autowake?.signInEarly else { return "now" }
+        let cal = Calendar.current
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: early)).day ?? 0
+        return days > 0 ? "\(days)d" : "now"
     }
 
     /// Shown only while the Mac mini's login is about to end; nothing at all otherwise.
