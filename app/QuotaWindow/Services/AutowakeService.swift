@@ -20,7 +20,7 @@ struct AutowakeStatus {
     var weekday: String?         // "HH:mm", Mon–Fri
     var weekend: String?         // "HH:mm", Sat–Sun
     var lastTime: Date?
-    var lastOutcome: String?     // "ok", "disabled", "failed"…
+    var lastOutcome: String?     // "ok", "disabled", "used_up", "failed"…
     var lastDetail: String?
     /// Sign-in on the Mac mini, checked inside its login session (never over SSH):
     /// ok / needs_sign_in / no_session (check hasn't run: nobody logged in) / error / unknown
@@ -97,22 +97,6 @@ struct AutowakeStatus {
         return cal.date(bySettingHour: p[0], minute: p[1], second: 0, of: date)
     }
 
-    /// "Next 06:00 tomorrow" / "Next 09:30 Sat" / "Off".
-    var nextLabel: String {
-        nextLabel(enabled: enabled)
-    }
-
-    func nextLabel(enabled isOn: Bool) -> String {
-        guard let next = nextRun(enabled: isOn) else { return "Off" }
-        let cal = Calendar.current
-        let f = DateFormatter(); f.dateFormat = "HH:mm"
-        let day: String
-        if cal.isDateInToday(next) { day = "today" }
-        else if cal.isDateInTomorrow(next) { day = "tomorrow" }
-        else { let w = DateFormatter(); w.dateFormat = "EEE"; w.locale = Locale(identifier: "en_US"); day = w.string(from: next) }
-        return "Next \(f.string(from: next)) \(day)"
-    }
-
     /// "Last today 06:00 OK".
     var lastLabel: String? {
         guard let t = lastTime else { return nil }
@@ -122,6 +106,7 @@ struct AutowakeStatus {
         switch lastOutcome {
         case "ok": result = "OK"
         case "disabled": result = "skipped (off)"
+        case "used_up": result = "skipped (quota used up)"
         default: result = lastDetail ?? (lastOutcome ?? "?")
         }
         return "Last \(f.string(from: t)) \(result)"

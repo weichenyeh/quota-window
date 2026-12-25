@@ -34,6 +34,20 @@ struct QuotaPool: Identifiable {
     var autowake: AutowakeStatus?
     var suggestion: [String: String]?
     var firstUse: [String: String]?  // usual first use, the basis of `suggestion`
+
+    /// When the next daily request that can open a window goes out; nil while Daily is off.
+    /// With the week used up, runs before the reset send nothing, so the first one after it counts.
+    var nextSend: Date? {
+        let from = weekUsedUp ? max(weeklyReset ?? Date(), Date()) : Date()
+        return autowake?.nextRun(enabled: dailyEnabled, after: from)
+    }
+
+    /// "Next 21:00 · resets 02:00", "Next Sat 07:00 · resets 12:00", or that nothing will go out.
+    var nextSendText: String {
+        guard autowake != nil else { return "No status from Mac mini yet" }
+        guard let next = nextSend else { return "Daily off · nothing will be sent" }
+        return "Next \(PoolFormatting.timeOrWeekday(next)) · resets \(PoolFormatting.hhmm(next.addingTimeInterval(5 * 3600)))"
+    }
 }
 
 /// Another pool that still has quota, drawn with its own logo so "Claude" (subscription)
@@ -68,7 +82,8 @@ struct PoolCard<ExpandedContent: View>: View {
                     sessionReset: pool.sessionReset,
                     dailyEnabled: pool.dailyEnabled,
                     todaySlot: pool.autowake?.todaySlot(),
-                    skipZeroWindow: pool.id == "ag-gemini"
+                    skipZeroWindow: pool.id == "ag-gemini",
+                    nextText: pool.nextSendText
                 )
                 statusNotes
             } else if let msg = pool.loadingOrError {
@@ -160,7 +175,8 @@ struct PoolCard<ExpandedContent: View>: View {
             }
 
             switchChip(
-                label: pool.autowake?.todaySlot().map(PoolFormatting.hhmm) ?? "Daily",
+                // Off shows no time: a greyed-out time still reads as "set for 17:00".
+                label: pool.dailyEnabled ? (pool.nextSend.map(PoolFormatting.timeOrWeekday) ?? "Daily") : "Off",
                 symbol: "clock",
                 on: pool.dailyEnabled,
                 helpText: dailyHelp
@@ -236,6 +252,9 @@ struct PoolCard<ExpandedContent: View>: View {
                 .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
             }
+            Label(pool.nextSendText, systemImage: pool.dailyEnabled ? "arrow.right.circle" : "pause.circle")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(pool.dailyEnabled ? pool.accent : .secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -376,6 +395,7 @@ struct DayTimeline: View {
     let dailyEnabled: Bool
     let todaySlot: Date?
     let skipZeroWindow: Bool
+    let nextText: String
 
     var body: some View {
         let now = Date()
@@ -399,9 +419,9 @@ struct DayTimeline: View {
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.tertiary)
                 Spacer()
-                Text(legendText(active: activeSpan, slot: dailyEnabled ? todaySlot : nil))
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                Text(nextText)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(dailyEnabled ? accent : Color.secondary)
             }
 
             GeometryReader { geo in
@@ -465,19 +485,6 @@ struct DayTimeline: View {
             }
         }
         .padding(.top, 2)
-    }
-
-    private func legendText(active: (Date, Date)?, slot: Date?) -> String {
-        var parts: [String] = []
-        if let slot {
-            parts.append("▲ \(PoolFormatting.hhmm(slot))")
-        }
-        if let (_, end) = active {
-            parts.append("reset \(PoolFormatting.hhmm(end))")
-        } else if let slot {
-            parts.append("reset \(PoolFormatting.hhmm(slot.addingTimeInterval(5 * 3600)))")
-        }
-        return parts.isEmpty ? "idle" : parts.joined(separator: " · ")
     }
 }
 
@@ -548,8 +555,9 @@ struct PoolScheduleEditor: View {
                 HStack(spacing: 8) {
                     Spacer()
                     smallButton("Cancel") { draftWeekday = nil; draftWeekend = nil }
-                    smallButton("Apply", prominent: true) {
-                        autowake.perform(pool.serviceKey, ["set", wd ?? "06:00", we ?? "06:00"])
+                    // The server turns Daily on together with the new times, so the button says so.
+                    smallButton(pool.dailyEnabled ? "Apply" : "Save and turn on", prominent: true) {
+                        autowake.perform(pool.serviceKey, ["set", wd ?? "06:00", we ?? "06:00"] + (pool.groupKey.map { [$0] } ?? []))
                         draftWeekday = nil
                         draftWeekend = nil
                     }
@@ -564,16 +572,10 @@ struct PoolScheduleEditor: View {
         }
     }
 
-    /// On: "Next 15:00 tomorrow · last today 15:00 OK". Off: only a failed or sent run is worth a line,
-    /// since the chip above already says it is off.
+    /// "Last today 15:00 OK". The next run is on the card's Today row; a run skipped while off is not worth a line.
     private func dailyStatus(_ s: AutowakeStatus) -> (text: String, warn: Bool)? {
-        let last = (s.lastOutcome == "disabled") ? nil : s.lastLabel
-        let failed = s.lastTime != nil && !s.lastOK && s.lastOutcome != "disabled"
-        if pool.dailyEnabled {
-            return ([s.nextLabel(enabled: true), last?.replacingOccurrences(of: "Last", with: "last")]
-                        .compactMap { $0 }.joined(separator: " · "), failed)
-        }
-        return last.map { ($0, failed) }
+        guard s.lastOutcome != "disabled", let last = s.lastLabel else { return nil }
+        return (last, !s.lastOK && s.lastOutcome != "used_up")
     }
 
     private func onResetSection(on: Bool) -> some View {
@@ -675,6 +677,11 @@ enum PoolFormatting {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "EEE HH:mm"
         return f.string(from: d)
+    }
+
+    /// "21:00" today, "Sat 07:00" otherwise.
+    static func timeOrWeekday(_ d: Date) -> String {
+        Calendar.current.isDateInToday(d) ? hhmm(d) : weekdayTime(d)
     }
 
     static func shortOrTime(_ d: Date) -> String {

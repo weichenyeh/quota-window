@@ -450,6 +450,37 @@ def now(svc, extra=()):
     return run_in_login_session(s["run"])
 
 
+def group_name(text):
+    for g in ("Gemini", "Claude"):
+        if text and text.lower() == g.lower():
+            return g
+    raise SystemExit("群組要是 gemini 或 claude：" + str(text))
+
+
+def set_times(svc, args):
+    """改時間就是開啟：先寫排程，成功後才開啟，兩件事不會只做一半而看不出來。
+
+    Antigravity 的時間由兩組共用，指定群組時只開啟那一組；沒指定而兩組都關著時不替使用者選，
+    把開啟各組的指令印出來。"""
+    group = group_name(args[2]) if len(args) == 3 else None
+    if len(args) not in (2, 3) or (group and svc != "antigravity"):
+        raise SystemExit("set 要給兩個時間：平日 HH:MM、週末 HH:MM；antigravity 可再加 gemini 或 claude")
+    write_schedule(svc, args[0], args[1])
+    said = "%s 排程：平日 %s、週末 %s" % (svc, args[0], args[1])
+    if svc == "claude":
+        set_enabled(svc, True)
+        remember(svc, enabled=True)
+    elif group:
+        if set_group(svc, [group, "daily", "on"]) != 0:
+            raise SystemExit(said + "；但 " + group + " 沒有開啟成功，目前不會送出")
+        said += "；" + group
+    elif not get_enabled(svc):
+        print(said + "；兩組都關著，不會送出。開啟：prewarm agy daily gemini on 或 prewarm agy daily claude on")
+        return 0
+    print(said + " 已開啟")
+    return 0
+
+
 def set_group(svc, args):
     if svc != "antigravity":
         raise SystemExit("目前僅 antigravity 支援 group 設定")
@@ -512,11 +543,7 @@ def main():
         print(a.service, "已" + ("開啟" if a.action == "on" else "關閉") + "預熱")
         return 0
     if a.action == "set":
-        if len(a.times) != 2:
-            ap.error("set 要給兩個時間：平日 HH:MM、週末 HH:MM")
-        write_schedule(a.service, a.times[0], a.times[1])
-        print(a.service, "排程：平日 %s、週末 %s" % tuple(a.times))
-        return 0
+        return set_times(a.service, a.times)
     return now(a.service, a.times)
 
 

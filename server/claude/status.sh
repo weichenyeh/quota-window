@@ -65,6 +65,8 @@ if logs:
     reason = next((l for l in lines if l and not stamp.match(l)), "")
     if "Autowake is disabled" in text:
         outcome, detail = "disabled", "disabled by user"
+    elif "=== Quota used up: " in text:
+        outcome, detail = "used_up", text.split("=== Quota used up: ", 1)[1].split(" ===", 1)[0]
     elif "Ping completed" in text:
         outcome, detail = "ok", ""
     elif "All ping attempts failed" in text:

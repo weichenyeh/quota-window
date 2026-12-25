@@ -18,6 +18,11 @@ The app never sends a model request. It reads quota with read-only calls
 `Weekly` switches (`Gemini` and `Claude`) plus 15-minute `history` logging. The
 server is the only place that schedules or sends anything.
 
+Setting a time also turns the daily prewarm on, so there is no second switch to
+remember; the card shows when the next request goes out, or that none will. When the
+weekly quota is used up, runs are recorded as `used_up` rather than failed and pick up
+again after the reset, so there is no need to switch anything off for that.
+
 ```
 app/      menu bar app (Swift, builds with Xcode Command Line Tools: app/scripts/build.sh)
 server/   prewarm.py · claude/ (bash runner) · antigravity/ · codex/

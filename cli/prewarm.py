@@ -38,6 +38,7 @@ OUTCOME_LABELS = {
     "ok": "成功",
     "failed": "失敗",
     "disabled": "已關閉",
+    "used_up": "額度用完",
     "running": "執行中",
     "unknown": "未知",
 }
@@ -84,7 +85,7 @@ def format_kuma(configured, last_run):
         return "已設定（尚未回報）"
     delivery = last_run.get("kuma_delivery")
     if delivery == "已送達":
-        delivery = "up" if last_run.get("outcome") in ("ok", "disabled") else "down"
+        delivery = "up" if last_run.get("outcome") in ("ok", "disabled", "used_up") else "down"
     if delivery in ("up", "down"):
         return "已送達（" + delivery + "）"
     return delivery or "沒有回報"
@@ -151,7 +152,7 @@ def print_cheatsheet():
     print("常用指令（prewarm <服務> <動作>；服務 = claude | agy | codex）")
     print("  看狀態   prewarm                         三家總覽（本頁）")
     print("           prewarm <服務>                  單一服務詳情與 log 位置")
-    print("  排程     prewarm <claude|agy> time [平日HH:MM [週末HH:MM]]  查看或修改平日／週末時間")
+    print("  排程     prewarm <claude|agy> time [平日HH:MM [週末HH:MM]]  查看時間；修改後即開啟")
     print("           prewarm <claude|agy|codex> on | off  開或關（關閉時排程照跑、不送、照樣回報 Kuma）")
     print("           prewarm <claude|agy> now        立刻預熱一次（關閉時也會送）")
     print("           prewarm codex time [HH:MM]      Codex 的每日時間")

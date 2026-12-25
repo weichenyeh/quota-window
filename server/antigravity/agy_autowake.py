@@ -652,6 +652,13 @@ def daily_target_groups(now_dt, flags=None, pending=None, cur=None):
     return targets
 
 
+def week_used_up(snapshot, group, now_dt):
+    """依最近一次輪詢判斷：週額度剩 0，而且還沒到重置時間。重置時間已過或不明時照常送出。"""
+    g = (snapshot or {}).get(group) or {}
+    reset = parse_iso_dt(g["weekly_reset"]) if g.get("weekly_reset") else None
+    return g.get("weekly") == 0 and reset is not None and now_dt < reset
+
+
 def watch(dry_run=False, usage_file=None, now=None):
     """輪詢 Antigravity 用量、記錄歷史並依群組開關自動接續每週視窗。"""
     ROOT.mkdir(mode=0o700, exist_ok=True)
@@ -887,8 +894,17 @@ def run(kind="daily", groups=None, note=None):
                 targets = daily_target_groups(now_dt, flags, pending, cur_usage)
                 if not targets:
                     return finish(True, "預熱已關閉，沒有送出請求", "disabled", disabled=True)
+                snapshot = _load_watch_state_unlocked().get("snapshot")
+                skipped = [g for g in targets if week_used_up(snapshot, g, now_dt)]
+                targets = [g for g in targets if g not in skipped]
+                if not targets:
+                    return finish(True, "這週的額度已用完，重置後照常送出（" + "、".join(skipped) + "）",
+                                  "used_up", used_up=skipped)
+                if skipped:
+                    note = "、".join(skipped) + " 這週已用完"
+                    state["note"] = note
                 groups = targets
-                if not daily_on:
+                if not daily_on and not skipped:
                     note = "weekly pending"
                     state["note"] = note
 
@@ -1172,6 +1188,7 @@ def _summarize_result(path):
         "time": result["time"],
         "outcome": ("running" if result["status"] == "running" else
                     "disabled" if result.get("disabled") else
+                    "used_up" if result.get("used_up") else
                     "ok" if result.get("ok") else "failed"),
         "detail": result.get("detail", ""),
         "kuma_delivery": result.get("kuma_delivery"),

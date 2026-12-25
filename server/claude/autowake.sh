@@ -30,7 +30,7 @@ prune_logs() {
 }
 
 # ── Cleanup ───────────────────────────────────────────────────────────
-LOCK_DIR="/tmp/claude-autowake.lock"
+LOCK_DIR="${AUTOWAKE_LOCK_DIR:-/tmp/claude-autowake.lock}"
 _TEMP_DIR=""
 
 cleanup() {
@@ -89,6 +89,17 @@ kuma_push() {
     fi
 }
 
+# ── Used-up quota ─────────────────────────────────────────────────────
+# "You've hit your weekly limit · resets Dec 22 at 12am (Asia/Taipei)".
+# Nothing is broken and nobody has to act: the schedule stays on and the first
+# run after the reset goes through. Reporting it as a failure is what used to
+# make switching the prewarm off look like the right thing to do — and then it
+# stayed off after the reset. Prints the matching line, or nothing.
+LIMIT_LINE=""
+used_up_line() {
+    printf '%s\n' "$1" | grep -iE "hit your (weekly|session|5-hour) limit" | head -1 | cut -c1-120 || true
+}
+
 # ── Main ping ─────────────────────────────────────────────────────────
 run_ping() {
     # Pick a random message from the configured list
@@ -137,6 +148,8 @@ run_ping() {
             echo "$output" | tee -a "$LOG_FILE"
             end_time=$(date +%s)
             PING_DURATION=$(( end_time - start_time ))
+            LIMIT_LINE="$(used_up_line "$output")"
+            [ -z "$LIMIT_LINE" ] || return 0
             # An auth failure or a rate limit still exits 0, so exit code alone
             # cannot tell success from failure here. Treating that as "up"
             # would leave Kuma showing a green light that lies, which is worse
@@ -162,6 +175,8 @@ run_ping() {
             # situation the log exists for, namely answering "Kuma says down,
             # why?". An expired login looked identical to a network outage.
             echo "$output" | tee -a "$LOG_FILE"
+            LIMIT_LINE="$(used_up_line "$output")"
+            [ -z "$LIMIT_LINE" ] || return 0
             log "=== Ping failed after ${PING_DURATION}s (attempt $attempt/2) ==="
         fi
     done
@@ -236,7 +251,12 @@ acquire_lock
 # run_ping is called as an `if` condition so `set -e` does not abort before
 # the failure has been reported. Its exit code is preserved for launchd.
 if run_ping; then
-    report_ok "ping ok"
+    if [ -n "$LIMIT_LINE" ]; then
+        log "=== Quota used up: $LIMIT_LINE ==="
+        report_ok "quota used up, nothing to do: $LIMIT_LINE"
+    else
+        report_ok "ping ok"
+    fi
 else
     rc=$?
     kuma_push down "${PING_FAIL_REASON:-ping failed}"
