@@ -124,9 +124,7 @@ struct PoolCard<ExpandedContent: View>: View {
         HStack(spacing: 6) {
             Button(action: onToggleExpand) {
                 HStack(spacing: 6) {
-                    if pool.id == "codex" {
-                        Image(systemName: "terminal.fill").foregroundStyle(pool.accent).font(.system(size: 13))
-                    } else if let img = ProviderIcon.brand(pool.leadIcon) {
+                    if let img = ProviderIcon.brand(pool.leadIcon) {
                         Image(nsImage: img)
                             .resizable()
                             .interpolation(.high)

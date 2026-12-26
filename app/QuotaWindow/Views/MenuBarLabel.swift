@@ -1,10 +1,9 @@
 import AppKit
 
-/// Provider logos bundled from CodexBar (MIT).
+/// Codex uses the shared doc-spec mark. Other logos come from CodexBar (MIT).
 enum ProviderIcon {
-    /// Monochrome logo for the menu bar ("claude", "antigravity").
+    /// Monochrome logo for the menu bar.
     static func mono(_ id: String) -> NSImage? {
-        if id == "codex" { return NSImage(systemSymbolName: "terminal.fill", accessibilityDescription: "Codex") }
         guard let url = Bundle.main.url(forResource: "ProviderIcon-\(id)", withExtension: "svg") else { return nil }
         return NSImage(contentsOf: url)
     }
