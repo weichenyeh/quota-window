@@ -36,6 +36,7 @@ struct ContentView: View {
                 Divider().opacity(0.4)
                 scrollableContent
                 Divider().opacity(0.4)
+                if showCodexOptions { codexOptions }
                 footer
             }
         }
@@ -110,6 +111,12 @@ struct ContentView: View {
         }
     }
 
+    @AppStorage("codexPosition") private var codexPosition = CodexPosition.afterClaude
+
+    private var codexCard: some View {
+        CodexCard(expanded: expanded.contains("codex")) { toggleExpanded("codex") }
+    }
+
     private var poolsBody: some View {
         TimelineView(.periodic(from: .now, by: 60)) { _ in
             VStack(spacing: 10) {
@@ -117,6 +124,7 @@ struct ContentView: View {
                     staleBanner
                 }
 
+                if codexPosition == .first { codexCard }
                 PoolCard(
                     pool: claudePool,
                     isExpanded: expanded.contains("claude"),
@@ -125,6 +133,7 @@ struct ContentView: View {
                 ) {
                     claudeExpandedDetails
                 }
+                if codexPosition == .afterClaude { codexCard }
 
                 PoolCard(
                     pool: antigravityPool(
@@ -163,6 +172,7 @@ struct ContentView: View {
                         showShared: expanded.contains("ag-claude") && !expanded.contains("ag-gemini")
                     )
                 }
+                if codexPosition == .last { codexCard }
             }
             .padding(14)
         }
@@ -535,6 +545,30 @@ struct ContentView: View {
         return "Mac mini quota check failing" + (lastOK.map { " since \(PoolFormatting.shortOrTime($0))" } ?? "")
     }
 
+    @State private var showCodexOptions = CommandLine.arguments.contains("--show-codex-options")
+
+    private var codexOptions: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                ForEach(CodexPosition.allCases, id: \.self) { position in
+                    Button {
+                        codexPosition = position
+                        autowake.positionChanged(position)
+                    } label: {
+                        Text(position.label)
+                            .font(.system(size: 11, weight: .medium))
+                            .padding(.horizontal, 9).padding(.vertical, 5)
+                            .background(position == codexPosition ? Color.teal.opacity(0.22) : Color.primary.opacity(0.06),
+                                        in: RoundedRectangle(cornerRadius: 6))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+            Text("Only changes visibility and order. Prewarm stays as set.")
+                .font(.system(size: 10.5)).foregroundStyle(.secondary)
+        }.padding(.top, 10)
+    }
+
     private var footer: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
@@ -560,6 +594,19 @@ struct ContentView: View {
             }
 
             Spacer()
+
+            Button { showCodexOptions.toggle() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: codexPosition == .hidden ? "eye.slash" : "slider.horizontal.3")
+                    Text(codexPosition == .hidden ? "Codex hidden" : "Codex")
+                    Image(systemName: showCodexOptions ? "chevron.down" : "chevron.up")
+                }
+                .font(.system(size: 11, weight: .medium))
+                .padding(.vertical, 4).padding(.horizontal, 8)
+                .background(Color.primary.opacity(0.06), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Show, hide or move Codex · Does not change prewarm")
 
             Button {
                 service.refresh()

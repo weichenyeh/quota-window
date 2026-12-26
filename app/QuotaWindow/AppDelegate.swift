@@ -114,6 +114,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 items.append(.init(icon: "antigravity", text: agParts.joined(separator: " · ")))
             }
         }
+        if let item = codexItem {
+            let index = autowake.position == .first ? 0 : autowake.position == .last ? items.count :
+                (items.first?.icon == "claude" ? 1 : 0)
+            items.insert(item, at: index)
+        }
         if let img = MenuBarLabel.image(for: items) {
             button.image = img
         } else if let path = Bundle.main.path(forResource: "MenuBarIcon", ofType: "png"),
@@ -123,6 +128,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         button.title = ""
         button.toolTip = menuBarTooltip(claude: data)
+    }
+
+    private var codexItem: MenuBarLabel.Item? {
+        guard !autowake.codexHidden else { return nil }
+        guard let u = autowake.codex, !u.stale, let used = u.usedPercent,
+              (u.resetsAt ?? 0) > Date().timeIntervalSince1970 else { return .init(icon: "codex", text: "–") }
+        return .init(icon: "codex", text: String(Int(used.rounded())) + "%")
     }
 
     /// Hover text: what each number in the menu bar means, in full.
@@ -141,6 +153,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 line += " · weekly \(Int(((g.weekly?.used ?? 0) * 100).rounded()))%"
                 lines.append(line)
             }
+        }
+        if let item = codexItem {
+            let index = autowake.position == .first ? 0 : autowake.position == .last ? lines.count : (data == nil ? 0 : 1)
+            lines.insert("Codex — session " + item.text + " · Mac mini", at: index)
         }
         if let d = data { lines.append("Updated \(d.lastUpdatedFormatted)\(d.isStale ? " · stale" : "")") }
         return lines.isEmpty ? "AI Usage" : lines.joined(separator: "\n")
@@ -232,6 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func refreshNow() {
+        autowake.refresh(maxAge: 0)
         service.refresh()
         agy.refresh()
     }
@@ -298,6 +315,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.notifications.checkAndNotify(data: enriched)
             }
             .store(in: &cancellables)
+
+        autowake.$codex.combineLatest(autowake.$position)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.updateIcon(data: self.latestClaude)
+            }.store(in: &cancellables)
 
         agy.$usage
             .receive(on: DispatchQueue.main)

@@ -1,9 +1,16 @@
 # QuotaWindow
 
-See and steer the rolling **quota windows** of AI coding subscriptions — Claude Code
-and Antigravity today, Codex next. A five-hour window starts at the first request,
+See and steer the rolling **quota windows** of AI coding subscriptions — Claude Code,
+Antigravity and Codex. A five-hour window starts at the first request,
 so QuotaWindow shows how much of each window is used, who opened it, and prewarms it
 on a schedule so the reset lands where your working hours need it.
+
+The Codex button beside Refresh moves or hides both the card and the menu bar
+number. Hiding skips quota polling and leaves the Mac mini schedule unchanged.
+Expand Codex to compare five-hour resets before and after the daily request.
+A matching start time is timing evidence only. Another client can start a window
+at the same time. The server needs the updated codex_autowake.py with the
+read-only card command.
 
 ## Two roles, one repo
 

@@ -130,8 +130,36 @@ final class AutowakeService: ObservableObject {
     private let prewarm = "~/.local/bin/prewarm"
     private let queue = DispatchQueue(label: "AutowakeService")
     private var loading = false
+    private let quotaQueue = DispatchQueue(label: "CodexUsage")
+    private var queryingCodex = false
+    @Published var codex: CodexUsage?
+    @Published var codexUnavailable = false
+
+    func refreshCodex(maxAge: TimeInterval = 60) {
+        guard !queryingCodex, !codexHidden else { return }
+        if let usage = codex, Date().timeIntervalSince(usage.readAt) < maxAge { return }
+        queryingCodex = true
+        quotaQueue.async { [weak self] in
+            guard let self else { return }
+            let (text, code) = self.ssh("/usr/bin/python3 ~/.codex-autowake/bin/codex_autowake.py card", timeout: 52)
+            let parsed = code == 0 ? CodexUsage.decode(text) : nil
+            DispatchQueue.main.async {
+                self.queryingCodex = false
+                self.codexUnavailable = parsed == nil
+                self.codex = parsed
+            }
+        }
+    }
+
+    @Published private(set) var position = CodexPosition(rawValue: UserDefaults.standard.string(forKey: "codexPosition") ?? "") ?? .afterClaude
+    var codexHidden: Bool { position == .hidden }
+    func positionChanged(_ next: CodexPosition) {
+        position = next
+        if !codexHidden { refreshCodex(maxAge: 0) }
+    }
 
     func refresh(maxAge: TimeInterval = 15 * 60) {
+        refreshCodex(maxAge: min(maxAge, 60))
         let age = gatheredAt.map { Date().timeIntervalSince($0) } ?? .infinity
         guard age > maxAge, !loading else { return }
         loading = true

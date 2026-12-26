@@ -4,6 +4,7 @@ import AppKit
 enum ProviderIcon {
     /// Monochrome logo for the menu bar ("claude", "antigravity").
     static func mono(_ id: String) -> NSImage? {
+        if id == "codex" { return NSImage(systemSymbolName: "terminal.fill", accessibilityDescription: "Codex") }
         guard let url = Bundle.main.url(forResource: "ProviderIcon-\(id)", withExtension: "svg") else { return nil }
         return NSImage(contentsOf: url)
     }

@@ -223,6 +223,9 @@ def run(kind="daily"):
             command = [str(CODEX), "exec", "--ephemeral", "--ignore-user-config",
                        "--skip-git-repo-check", "--sandbox", "read-only",
                        "--json", "-m", MODEL, "-C", str(work), PROMPT]
+            if kind == "daily":
+                state["before"] = quota_snapshot()
+                state["sent_at"] = int(time.time())
             record("request")
             begun = time.monotonic()
             try:
@@ -238,6 +241,9 @@ def run(kind="daily"):
             except OSError as exc:
                 return finish(False, "無法啟動 Codex：" + type(exc).__name__, "request")
 
+            if kind == "daily":
+                state["answered_at"] = int(time.time())
+                state["request_seconds"] = round(time.monotonic() - begun, 2)
             record("response")
             events, stderr_log = save_events(started, proc.stdout, proc.stderr)
             completed = False
@@ -268,9 +274,16 @@ def run(kind="daily"):
                 detail = "Codex 沒有 turn.completed 事件"
             else:
                 detail = "Codex 回覆不符：" + answer[:100]
+            if kind == "daily":
+                state["after"] = quota_snapshot()
+                if ok and compare_window(state) == "candidate":
+                    # An idle account can report a moving reset at now + 5h.
+                    time.sleep(5)
+                    state["confirm"] = quota_snapshot()
+                state["comparison"] = compare_window(state) if ok else "failed"
             return finish(ok, detail, "request", exit_code=proc.returncode,
                           turn_completed=completed, event_types=event_types,
-                          duration_seconds=round(time.monotonic() - begun, 2),
+                          duration_seconds=state.get("request_seconds", round(time.monotonic() - begun, 2)),
                           events=events, stderr_log=stderr_log)
     except Exception as exc:
         return finish(False, "未預期錯誤：" + type(exc).__name__, state["phase"])
@@ -326,6 +339,26 @@ def change_time(value):
     install(value)
 
 
+def compare_window(run):
+    """A stable reset anchored within the request is evidence of timing, not causation."""
+    before, after = run["before"], run["after"]
+    def reset(sample):
+        value = sample.get("resets_at")
+        if sample.get("window_minutes") == 300 and type(value) is int and value > 0:
+            return value
+    old, new = reset(before), reset(after)
+    if not old or not new:
+        return "unknown"
+    if abs(old - new) <= 1:
+        return "unchanged"
+    if new < old or not run["sent_at"] <= new - 18000 <= run["answered_at"]:
+        return "unknown"
+    if "confirm" not in run:
+        return "candidate"
+    confirmed = reset(run["confirm"])
+    return "aligned" if confirmed and abs(confirmed - new) <= 1 else "unknown"
+
+
 def quota_snapshot():
     """唯讀 Codex 五小時額度；不保存帳號與憑證。"""
     snapshot = {"read_at": stamp()}
@@ -369,14 +402,23 @@ def quota_snapshot():
         result = response.get("result") or {}
         bucket = (result.get("rateLimitsByLimitId") or {}).get("codex")
         bucket = bucket or result.get("rateLimits") or {}
-        primary = bucket.get("primary") or {}
-        if not primary:
-            raise RuntimeError("沒有讀到 Codex 五小時額度")
-        snapshot.update({"used_percent": primary.get("usedPercent"),
-                         "window_minutes": primary.get("windowDurationMins"),
-                         "resets_at": primary.get("resetsAt")})
-    except (OSError, ValueError, RuntimeError, TimeoutError, BrokenPipeError) as exc:
-        snapshot["error"] = str(exc)[:300]
+        for key in ("primary", "secondary"):
+            window = bucket.get(key)
+            if not isinstance(window, dict):
+                continue
+            minutes = window.get("windowDurationMins")
+            if minutes not in (300, 10080):
+                continue
+            prefix = "" if minutes == 300 else "weekly_"
+            used, reset = window.get("usedPercent"), window.get("resetsAt")
+            if type(used) in (int, float) and 0 <= used <= 100 and type(reset) is int and reset > 0:
+                snapshot.update({prefix + "used_percent": used, prefix + "window_minutes": minutes,
+                                 prefix + "resets_at": reset})
+        if "used_percent" not in snapshot and "weekly_used_percent" not in snapshot:
+            snapshot["error"] = "沒有讀到 Codex 額度"
+    except Exception:
+        # Diagnostics must never cancel the scheduled request or persist API error bodies.
+        snapshot["error"] = "無法讀取 Codex 額度"
     finally:
         if proc is not None:
             proc.terminate()
@@ -384,6 +426,7 @@ def quota_snapshot():
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 proc.kill()
+                proc.wait()
     return snapshot
 
 
@@ -471,6 +514,21 @@ def status_data():
     return data
 
 
+def card_data():
+    schedule = status_data()
+    card = {key: schedule[key] for key in ("daily_time", "enabled", "loaded")}
+    card.update(quota_snapshot())
+    if DAILY_RESULT.exists():
+        run = json.loads(DAILY_RESULT.read_text())
+        card["last_time"] = run.get("time")
+        card["outcome"] = "running" if run.get("status") == "running" else (
+            "disabled" if run.get("disabled") else "ok" if run.get("ok") else "failed")
+        card["comparison"] = run.get("comparison")
+        for key in ("before", "after", "confirm"):
+            card[key] = (run.get(key) or {}).get("resets_at")
+    return card
+
+
 def status():
     print("排程：" + (str(PLIST) if PLIST.exists() else "尚未安裝"))
     print("預熱：" + ("開啟" if enabled() else "已關閉"))
@@ -505,7 +563,7 @@ def status():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("run", "run-once", "install", "status",
-                                           "on", "off", "time", "once", "quota", "set-push-url"))
+                                           "on", "off", "time", "once", "quota", "card", "set-push-url"))
     parser.add_argument("value", nargs="?")
     parser.add_argument("--json", action="store_true", help="status 改以 JSON 輸出")
     args = parser.parse_args()
@@ -513,7 +571,7 @@ def main():
         parser.error("--json 只用於 status")
     if args.action in ("once", "run-once") and not args.value:
         parser.error(args.action + " 需要時間或排程識別")
-    if args.action in ("run", "install", "status", "on", "off", "quota", "set-push-url") and args.value:
+    if args.action in ("run", "install", "status", "on", "off", "quota", "card", "set-push-url") and args.value:
         parser.error(args.action + " 不接受額外參數")
     try:
         if args.action == "run":
@@ -533,6 +591,8 @@ def main():
             change_time(args.value)
         if args.action == "once":
             schedule_once(args.value)
+        if args.action == "card":
+            print(json.dumps(card_data(), ensure_ascii=False))
         if args.action == "quota":
             print(json.dumps(quota_snapshot(), ensure_ascii=False))
         if args.action == "set-push-url":
