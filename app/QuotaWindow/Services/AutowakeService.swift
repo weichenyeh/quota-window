@@ -183,7 +183,7 @@ final class AutowakeService: ObservableObject {
         let cmd = ([prewarm] + args.prefix(1) + [service] + args.dropFirst()).joined(separator: " ")
         queue.async { [weak self] in
             guard let self else { return }
-            let (_, code) = self.ssh(cmd, timeout: 300)
+            let (_, code) = self.ssh(cmd, timeout: 380)
             let (out, _) = self.ssh("\(self.prewarm) status --json", timeout: 60)
             DispatchQueue.main.async {
                 self.busy.remove(service)
@@ -191,7 +191,17 @@ final class AutowakeService: ObservableObject {
                 if let parsed = Self.parse(out) {
                     self.services = parsed
                     self.gatheredAt = Date()
-                }
+                    if service == "codex" {
+                        self.refreshCodex(maxAge: 0)
+                        if let status = parsed[service] {
+                            let saved = args.first == "set" && args.count >= 3
+                            if (saved && (status.weekday != args[1] || status.weekend != args[2] || !status.enabled))
+                                || (args.first == "on" && !status.enabled) || (args.first == "off" && status.enabled) {
+                                self.lastError = "codex · Settings not confirmed. Refresh and retry."
+                            }
+                        } else { self.lastError = "codex · Schedule unavailable" }
+                    }
+                } else { self.lastError = service + " · Cannot confirm settings. Refresh and retry." }
             }
         }
     }

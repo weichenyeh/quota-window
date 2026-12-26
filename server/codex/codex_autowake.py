@@ -68,6 +68,16 @@ def parse_time(value):
     return parsed.hour, parsed.minute
 
 
+def schedule():
+    intervals = plistlib.loads(PLIST.read_bytes())["StartCalendarInterval"]
+    rows = intervals if isinstance(intervals, list) else [intervals]
+    def at(day):
+        for row in rows:
+            if row.get("Weekday") in (None, day):
+                return "%02d:%02d" % (row["Hour"], row["Minute"])
+    return at(1), at(6)
+
+
 def daily_time():
     if not CONFIG.exists():
         return "07:00"
@@ -297,6 +307,7 @@ def install(new_time=None):
     if not CODEX.is_file():
         raise SystemExit("先安裝 Codex CLI：~/.local/bin/codex")
     chosen = new_time or daily_time()
+    existing = plistlib.loads(PLIST.read_bytes()) if PLIST.exists() else {}
     hour, minute = parse_time(chosen)
     ROOT.mkdir(mode=0o700, exist_ok=True)
     INSTALLED.parent.mkdir(mode=0o700, exist_ok=True)
@@ -313,6 +324,8 @@ def install(new_time=None):
         "StandardOutPath": str(LOG),
         "StandardErrorPath": str(LOG),
     }
+    if new_time is None and "StartCalendarInterval" in existing:
+        config["StartCalendarInterval"] = existing["StartCalendarInterval"]
     previous = PLIST.read_bytes() if PLIST.exists() else None
     with PLIST.open("wb") as fh:
         plistlib.dump(config, fh)
@@ -327,13 +340,15 @@ def install(new_time=None):
             subprocess.run(["launchctl", "bootstrap", target, str(PLIST)], check=True)
         raise
     if new_time is not None:
-        secure_json(CONFIG, {"daily_time": chosen})
-    print("已安裝每日 " + chosen + " 排程：" + str(PLIST))
+        settings = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
+        settings.update(daily_time=chosen, enabled=True)
+        secure_json(CONFIG, settings)
+    print("已安裝排程：平日 %s、週末 %s" % schedule())
 
 
 def change_time(value):
     if value is None:
-        print("Codex 每日時間：" + daily_time())
+        print("Codex 平日 %s、週末 %s" % schedule() if PLIST.exists() else daily_time())
         return
     parse_time(value)
     install(value)
@@ -457,8 +472,8 @@ def schedule_once(value):
     except subprocess.CalledProcessError:
         ONCE_PLIST.unlink(missing_ok=True)
         raise
-    print("已排定單次 " + target.isoformat(timespec="minutes") + "；每日 " +
-          daily_time() + " 不變")
+    print("已排定單次 " + target.isoformat(timespec="minutes") + "；" +
+          "平日 %s、週末 %s 不變" % schedule())
 
 
 def run_once(key):
@@ -490,8 +505,8 @@ def status_data():
             "loaded": False, "once_scheduled": None, "kuma_configured": bool(push_url()),
             "last_daily": None, "last_once": None, "enabled": enabled()}
     if PLIST.exists():
-        interval = plistlib.loads(PLIST.read_bytes())["StartCalendarInterval"]
-        data["daily_time"] = "%02d:%02d" % (interval["Hour"], interval["Minute"])
+        wd, we = schedule()
+        data.update(weekday=wd, weekend=we, daily_time=we if dt.date.today().weekday() >= 5 else wd)
         data["loaded"] = subprocess.run(
             ["launchctl", "print", "gui/" + str(os.getuid()) + "/" + LABEL],
             capture_output=True).returncode == 0
@@ -533,10 +548,7 @@ def status():
     print("排程：" + (str(PLIST) if PLIST.exists() else "尚未安裝"))
     print("預熱：" + ("開啟" if enabled() else "已關閉"))
     if PLIST.exists():
-        data = plistlib.loads(PLIST.read_bytes())
-        print("觸發：每日 %02d:%02d（機器當地時間）" %
-              (data["StartCalendarInterval"]["Hour"],
-               data["StartCalendarInterval"]["Minute"]))
+        print("觸發：平日 %s、週末 %s（機器當地時間）" % schedule())
         loaded = subprocess.run(["launchctl", "print", "gui/" + str(os.getuid()) +
                                  "/" + LABEL], capture_output=True)
         print("launchd：" + ("已載入" if loaded.returncode == 0 else "未載入"))
@@ -562,7 +574,7 @@ def status():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("run", "run-once", "install", "status",
+    parser.add_argument("action", choices=("manual", "run", "run-once", "install", "status",
                                            "on", "off", "time", "once", "quota", "card", "set-push-url"))
     parser.add_argument("value", nargs="?")
     parser.add_argument("--json", action="store_true", help="status 改以 JSON 輸出")
@@ -571,9 +583,11 @@ def main():
         parser.error("--json 只用於 status")
     if args.action in ("once", "run-once") and not args.value:
         parser.error(args.action + " 需要時間或排程識別")
-    if args.action in ("run", "install", "status", "on", "off", "quota", "card", "set-push-url") and args.value:
+    if args.action in ("manual", "run", "install", "status", "on", "off", "quota", "card", "set-push-url") and args.value:
         parser.error(args.action + " 不接受額外參數")
     try:
+        if args.action == "manual":
+            return run("manual")
         if args.action == "run":
             return run()
         if args.action == "run-once":

@@ -124,7 +124,9 @@ struct PoolCard<ExpandedContent: View>: View {
         HStack(spacing: 6) {
             Button(action: onToggleExpand) {
                 HStack(spacing: 6) {
-                    if let img = ProviderIcon.brand(pool.leadIcon) {
+                    if pool.id == "codex" {
+                        Image(systemName: "terminal.fill").foregroundStyle(pool.accent).font(.system(size: 13))
+                    } else if let img = ProviderIcon.brand(pool.leadIcon) {
                         Image(nsImage: img)
                             .resizable()
                             .interpolation(.high)
@@ -176,7 +178,7 @@ struct PoolCard<ExpandedContent: View>: View {
 
             switchChip(
                 // Off shows no time: a greyed-out time still reads as "set for 17:00".
-                label: pool.dailyEnabled ? (pool.nextSend.map(PoolFormatting.timeOrWeekday) ?? "Daily") : "Off",
+                label: pool.autowake == nil ? "–" : pool.dailyEnabled ? (pool.nextSend.map(PoolFormatting.timeOrWeekday) ?? "Daily") : "Off",
                 symbol: "clock",
                 on: pool.dailyEnabled,
                 helpText: dailyHelp
@@ -292,6 +294,9 @@ struct PoolCard<ExpandedContent: View>: View {
 
     private var barsBlock: some View {
         VStack(alignment: .leading, spacing: 7) {
+            if pool.sessionUsed == nil && pool.id == "codex" {
+                Text("Session · No current limit data").font(.system(size: 11)).foregroundStyle(.secondary)
+            } else {
             PoolBarRow(
                 title: "Session",
                 resetText: pool.sessionResetText ?? "Not started",
@@ -299,11 +304,15 @@ struct PoolCard<ExpandedContent: View>: View {
                 detail: pool.sessionDetail,
                 rightNote: pool.openerText
             )
+            }
             if let eta = pool.runOutETA {
                 Label("Runs out at \(PoolFormatting.hhmm(eta)) at current pace", systemImage: "gauge.with.needle")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.orange)
             }
+            if pool.weeklyUsed == nil && pool.id == "codex" {
+                Text("Week · No current limit data").font(.system(size: 11)).foregroundStyle(.secondary)
+            } else {
             PoolBarRow(
                 title: "Week",
                 resetText: pool.weeklyResetText ?? "Not started",
@@ -311,6 +320,7 @@ struct PoolCard<ExpandedContent: View>: View {
                 detail: pool.weeklyDetail,
                 rightNote: nil
             )
+            }
         }
     }
 
@@ -499,7 +509,7 @@ struct PoolScheduleEditor: View {
     var body: some View {
         if let s = pool.autowake {
             VStack(alignment: .leading, spacing: 12) {
-                dailySection(s)
+                dailySection(s).disabled(busy)
                 if let on = pool.weeklyEnabled {
                     onResetSection(on: on)
                 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""prewarm — one command for the quota-window prewarm of Claude and Antigravity on the Mac mini.
+"""prewarm — one command for the quota-window prewarm of Claude, Codex and Antigravity on the Mac mini.
 
   prewarm status [--json]                                  每家的開關、平日／週末時間、上次結果
   prewarm on|off <service>                                 開或關（Antigravity 會同時設兩組 Daily）
@@ -41,6 +41,12 @@ CONFIG = HOME / ".quotawindow" / "prewarm.json"
 PY = "/usr/bin/python3"
 
 SERVICES = {
+    "codex": {
+        "label": "com.yeh.codex-autowake",
+        "config": HOME / ".codex-autowake/config.json",
+        "status": [PY, str(HOME / ".codex-autowake/bin/codex_autowake.py"), "status", "--json"],
+        "run": [PY, str(HOME / ".codex-autowake/bin/codex_autowake.py"), "manual"],
+    },
     "claude": {
         "label": "com.autowake.ping",
         "env_file": HOME / ".claude-autowake" / "local.env",
@@ -100,6 +106,10 @@ def set_enabled(svc, on):
     else:
         path = s["config"]
         cfg = json.loads(path.read_text()) if path.exists() else {}
+        if svc == "codex":
+            cfg["enabled"] = bool(on)
+            write_private(path, json.dumps(cfg, ensure_ascii=False) + "\n")
+            return
         groups = cfg.get("groups") if isinstance(cfg.get("groups"), dict) else {
             "Gemini": {"daily": False, "weekly": True},
             "Claude": {"daily": bool(cfg.get("enabled", True)), "weekly": False},
@@ -436,6 +446,8 @@ def run_in_login_session(cmd, timeout=240):
 
 def now(svc, extra=()):
     s = SERVICES[svc]
+    if svc == "codex" and not extra:
+        return run_in_login_session(s["run"], timeout=360)
     if svc == "antigravity":
         return run_in_login_session(s["run"] + list(extra))
     if extra:
@@ -467,7 +479,7 @@ def set_times(svc, args):
         raise SystemExit("set 要給兩個時間：平日 HH:MM、週末 HH:MM；antigravity 可再加 gemini 或 claude")
     write_schedule(svc, args[0], args[1])
     said = "%s 排程：平日 %s、週末 %s" % (svc, args[0], args[1])
-    if svc == "claude":
+    if svc in ("claude", "codex"):
         set_enabled(svc, True)
         remember(svc, enabled=True)
     elif group:
@@ -489,7 +501,7 @@ def set_group(svc, args):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Quota-window prewarm for Claude and Antigravity")
+    ap = argparse.ArgumentParser(description="Quota-window prewarm for Claude, Codex and Antigravity")
     ap.add_argument("action", choices=("status", "on", "off", "set", "now", "group", "check", "doctor",
                                        "install-check-agent", "sign-in-warning"))
     ap.add_argument("service", nargs="?", choices=tuple(SERVICES))
@@ -534,7 +546,7 @@ def main():
                     print("  " + " · ".join(parts) + "  上次輪詢 " + (w.get("last_poll") or "-") + err)
         return 0
     if not a.service:
-        ap.error("要指定 service：claude 或 antigravity")
+        ap.error("要指定 service：claude、codex 或 antigravity")
     if a.action == "group":
         return set_group(a.service, a.times)
     if a.action in ("on", "off"):

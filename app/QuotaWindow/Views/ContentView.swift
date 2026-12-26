@@ -36,7 +36,7 @@ struct ContentView: View {
                 Divider().opacity(0.4)
                 scrollableContent
                 Divider().opacity(0.4)
-                if showCodexOptions { codexOptions }
+                if showCodexOptions && codexPosition != .hidden { codexOptions }
                 footer
             }
         }
@@ -545,13 +545,15 @@ struct ContentView: View {
         return "Mac mini quota check failing" + (lastOK.map { " since \(PoolFormatting.shortOrTime($0))" } ?? "")
     }
 
+    @AppStorage("codexVisiblePosition") private var visiblePosition = CodexPosition.afterClaude
     @State private var showCodexOptions = CommandLine.arguments.contains("--show-codex-options")
 
     private var codexOptions: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
-                ForEach(CodexPosition.allCases, id: \.self) { position in
+                ForEach(CodexPosition.allCases.filter { $0 != .hidden }, id: \.self) { position in
                     Button {
+                        visiblePosition = position
                         codexPosition = position
                         autowake.positionChanged(position)
                     } label: {
@@ -564,8 +566,7 @@ struct ContentView: View {
                     }.buttonStyle(.plain)
                 }
             }
-            Text("Only changes visibility and order. Prewarm stays as set.")
-                .font(.system(size: 10.5)).foregroundStyle(.secondary)
+
         }.padding(.top, 10)
     }
 
@@ -595,18 +596,28 @@ struct ContentView: View {
 
             Spacer()
 
-            Button { showCodexOptions.toggle() } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: codexPosition == .hidden ? "eye.slash" : "slider.horizontal.3")
-                    Text(codexPosition == .hidden ? "Codex hidden" : "Codex")
-                    Image(systemName: showCodexOptions ? "chevron.down" : "chevron.up")
+            Button {
+                if codexPosition != .hidden {
+                    visiblePosition = codexPosition
+                    codexPosition = .hidden
+                    showCodexOptions = false
+                } else {
+                    codexPosition = visiblePosition == .hidden ? .afterClaude : visiblePosition
                 }
-                .font(.system(size: 11, weight: .medium))
-                .padding(.vertical, 4).padding(.horizontal, 8)
-                .background(Color.primary.opacity(0.06), in: Capsule())
+                autowake.positionChanged(codexPosition)
+            } label: {
+                Label(codexPosition == .hidden ? "Show Codex" : "Hide Codex",
+                      systemImage: codexPosition == .hidden ? "eye" : "eye.slash")
+                    .font(.system(size: 11, weight: .medium)).fixedSize()
             }
             .buttonStyle(.plain)
-            .help("Show, hide or move Codex · Does not change prewarm")
+            .help("The clock on the card controls daily prewarm.")
+            if codexPosition != .hidden {
+                Button { showCodexOptions.toggle() } label: {
+                    Label("Order", systemImage: "arrow.up.arrow.down")
+                        .font(.system(size: 11)).fixedSize()
+                }.buttonStyle(.plain).help("Move the Codex card")
+            }
 
             Button {
                 service.refresh()

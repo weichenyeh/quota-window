@@ -22,16 +22,6 @@ struct CodexCard: View {
         return Date(timeIntervalSince1970: epoch).formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second())
     }
 
-    @ViewBuilder private func row(_ title: String, _ used: Double?, _ epoch: Double?, _ note: String?) -> some View {
-        if let used, let epoch, Date(timeIntervalSince1970: epoch) > Date() {
-            let reset = Date(timeIntervalSince1970: epoch)
-            PoolBarRow(title: title, resetText: "Resets " + PoolFormatting.timeOrWeekday(reset),
-                       progress: used / 100, detail: reset.formatted(), rightNote: note)
-        } else {
-            Text(title + " · No current limit data").font(.system(size: 11)).foregroundStyle(.secondary)
-        }
-    }
-
     private func evidence(_ u: CodexUsage) -> String {
         switch u.outcome {
         case "failed": return "Prewarm failed"
@@ -46,54 +36,41 @@ struct CodexCard: View {
         }
     }
 
+    private var pool: QuotaPool {
+        let u = service.codex
+        let aw = service.services["codex"]
+        func reset(_ epoch: Double?) -> Date? {
+            guard let epoch, epoch > Date().timeIntervalSince1970 else { return nil }
+            return Date(timeIntervalSince1970: epoch)
+        }
+        let session = reset(u?.resetsAt), week = reset(u?.weeklyResetsAt)
+        let error = service.codexUnavailable ? "Mac mini unavailable · Refresh to retry" :
+            (u?.stale == true ? "Out of date · Refresh to check quota" :
+                (u != nil && session == nil && week == nil ? "No current limit data" : nil))
+        return QuotaPool(
+            id: "codex", title: "Codex", leadIcon: "codex", accent: .teal,
+            serviceKey: "codex", hasData: error == nil && u != nil, loadingOrError: error,
+            sessionUsed: session == nil ? nil : u?.usedPercent.map { $0 / 100 },
+            sessionReset: session, sessionResetText: session.map { "Resets " + PoolFormatting.timeOrWeekday($0) },
+            sessionDetail: session?.formatted(),
+            weeklyUsed: week == nil ? nil : u?.weeklyUsedPercent.map { $0 / 100 },
+            weeklyReset: week, weeklyResetText: week.map { "Resets " + PoolFormatting.timeOrWeekday($0) },
+            weeklyDetail: week?.formatted(), dailyEnabled: aw?.enabled ?? false,
+            openerText: u?.currentMatch == true ? "▲ " + clock((u?.after ?? 0) - 18000) : nil,
+            autowake: aw)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Button(action: toggle) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "terminal.fill").foregroundStyle(.teal)
-                        Text("Codex").font(.system(size: 12.5, weight: .semibold))
-                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
-                    }
-                }.buttonStyle(.plain).help("Show prewarm and reset comparison")
-                Spacer()
-                if let u = service.codex {
-                    Label(!u.loaded ? "Not loaded" : (u.enabled ? u.dailyTime ?? "Daily" : "Off"), systemImage: "clock")
-                        .font(.system(size: 10.5, weight: .medium)).foregroundStyle(Color.teal)
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(Color.teal.opacity(0.12), in: Capsule())
-                        .help("Daily prewarm on Mac mini")
-                }
-            }
+        PoolCard(pool: pool, isExpanded: expanded, onToggleExpand: toggle, onRetryLogin: nil) {
             if let u = service.codex {
-                if u.stale {
-                    Text("Out of date · Refresh to check quota").foregroundStyle(.orange)
-                } else {
-                    let mark = u.currentMatch ? "▲ " + clock((u.after ?? 0) - 18000) : nil
-                    row("Session", u.usedPercent, u.resetsAt, mark)
-                    row("Week", u.weeklyUsedPercent, u.weeklyResetsAt, nil)
-                }
-                if expanded {
-                    Divider()
-                    Text("Mac mini · Updated " + PoolFormatting.hhmm(u.readAt))
-                    if let time = u.lastTime {
-                        Text(time.formatted(date: .abbreviated, time: .shortened) + " · " + evidence(u))
-                        if u.before != nil || u.after != nil {
-                            Text("Reset " + clock(u.before) + " → " + clock(u.after)).monospacedDigit()
-                        }
-                    } else { Text("No daily prewarm recorded") }
-                    if u.enabled { Text("Hiding this card keeps daily prewarm on.").foregroundStyle(.secondary) }
-                }
-            } else {
-                Text(service.codexUnavailable ? "Mac mini unavailable · Refresh to retry" : "Loading…")
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    if !u.loaded { Text("Schedule not loaded on Mac mini").foregroundStyle(.orange) }
+                    Text(evidence(u) + " · Updated " + PoolFormatting.hhmm(u.readAt))
+                    if u.before != nil || u.after != nil {
+                        Text("Reset " + clock(u.before) + " → " + clock(u.after)).monospacedDigit()
+                    }
+                }.font(.system(size: 11)).foregroundStyle(.secondary)
             }
         }
-        .font(.system(size: 11))
-        .padding(12)
-        .background(Color.primary.opacity(0.04))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.teal.opacity(expanded ? 0.28 : 0.10)))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }

@@ -155,7 +155,7 @@ def print_cheatsheet():
     print("  排程     prewarm <claude|agy> time [平日HH:MM [週末HH:MM]]  查看時間；修改後即開啟")
     print("           prewarm <claude|agy|codex> on | off  開或關（關閉時排程照跑、不送、照樣回報 Kuma）")
     print("           prewarm <claude|agy> now        立刻預熱一次（關閉時也會送）")
-    print("           prewarm codex time [HH:MM]      Codex 的每日時間")
+    print("           prewarm codex time [HH:MM]      Codex 的每日時間，可再加週末時間")
     print("  單次驗證 prewarm <codex|agy> once HH:MM  今天預約多跑一次（不改排程、不送 Kuma）")
     print("           prewarm codex quota             查 Codex 五小時額度與重置時間")
     print("  分組管理 prewarm agy daily|weekly <gemini|claude> on|off  切換單組每日預熱／週視窗接續")
@@ -170,7 +170,7 @@ def print_help():
     print("")
     print("服務支援對照：")
     print("  claude   status | time [平日HH:MM [週末HH:MM]] | on | off | now")
-    print("  codex    status | time [HH:MM] | on | off | once HH:MM | quota")
+    print("  codex    status | time [平日HH:MM [週末HH:MM]] | on | off | now | once HH:MM | quota")
     print("  agy      status | time [平日HH:MM [週末HH:MM]] | on | off | now [gemini|claude] | daily|weekly <gemini|claude> on|off | once HH:MM | ping | history [--days N]")
     print("")
     print("進階操作（更改 Kuma Push URL、看完整 log）：ssh mac-mini")
@@ -209,6 +209,8 @@ def show_overview(as_json=False):
                 loaded = "未安裝"
             else:
                 sched = data.get("daily_time") or "無排程"
+                if key == "codex" and data.get("weekday") != data.get("weekend"):
+                    sched = "平日 %s 週末 %s" % (data["weekday"], data["weekend"])
                 if data.get("daily_time") and "enabled" in data:
                     sched += "（開啟）" if data.get("enabled") else "（已關閉）"
                 loaded = "已載入" if data.get("loaded") else "未載入"
@@ -306,7 +308,7 @@ def normalize_agy_group(name):
 def dispatch_prewarm(svc, action, extra):
     """Claude 與 Antigravity 的開關與排程交給 Mac mini 上的 prewarm（平日／週末分開）。
     舊的 schedule.sh、toggle.sh on、sync.sh 會把排程改回每天同一時間，所以不再從這裡呼叫。"""
-    target = "claude" if svc == "claude" else "antigravity"
+    target = "antigravity" if svc == "agy" else svc
     if action in ("on", "off"):
         if extra:
             print(f"prewarm {svc}: {action} 不接受額外參數", file=sys.stderr)
@@ -342,7 +344,7 @@ def dispatch_service(svc, rest):
     action = rest[0] if rest else "status"
     extra = rest[1:]
 
-    if (svc in ("claude", "agy") and action in ("on", "off", "now", "time")) or (
+    if (svc in ("claude", "codex", "agy") and action in ("on", "off", "now", "time")) or (
             svc == "agy" and action in ("daily", "weekly")):
         return dispatch_prewarm(svc, action, extra)
 
