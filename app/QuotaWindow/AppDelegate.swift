@@ -128,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         button.title = ""
         button.toolTip = menuBarTooltip(claude: data)
+        UsageExport.write(claude: data, codex: autowake.codex)
     }
 
     private var codexItem: MenuBarLabel.Item {
