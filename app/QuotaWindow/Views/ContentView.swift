@@ -624,19 +624,17 @@ struct ContentView: View {
                 agy.refresh()
                 autowake.refresh(maxAge: 0)
             } label: {
-                Image(systemName: "arrow.clockwise")
-                    .rotationEffect(service.isLoading ? .degrees(360) : .zero)
-                    .animation(
-                        service.isLoading
-                            ? .linear(duration: 1).repeatForever(autoreverses: false)
-                            : .default,
-                        value: service.isLoading
-                    )
+                // A repeating animation keeps running after the value changes back, so show the system spinner instead.
+                if service.isLoading || agy.isLoading {
+                    ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
+                } else {
+                    Image(systemName: "arrow.clockwise").frame(width: 14, height: 14)
+                }
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .help("Refresh")
-            .disabled(service.isLoading)
+            .disabled(service.isLoading || agy.isLoading)
 
             Button {
                 NSApplication.shared.terminate(nil)
