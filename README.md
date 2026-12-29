@@ -5,9 +5,10 @@ Antigravity and Codex. A five-hour window starts at the first request,
 so QuotaWindow shows how much of each window is used, who opened it, and prewarms it
 on a schedule so the reset lands where your working hours need it.
 
-Use Hide Codex or Show Codex to change visibility and Order to move the card.
-Hiding stops local quota polling. The clock controls daily requests on the Mac mini.
-Expand the card to edit weekday and weekend times or send one request with Prewarm now.
+Type a weekday or weekend time on an expanded card and press Return to save it.
+The sliders button in the footer orders, hides and shows every card; hiding never
+changes a schedule, and a hidden Codex card stops local quota polling. The clock on a
+card turns its daily request on or off. Prewarm now sends one request at once.
 Expand Codex to compare five-hour resets before and after the daily request.
 A matching start time is timing evidence only. Another client can start a window
 at the same time. The server needs the updated codex_autowake.py with the

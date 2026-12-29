@@ -15,6 +15,8 @@ struct ContentView: View {
 
     @State private var expanded: Set<String> = ContentView.initiallyExpanded
     @State private var contentHeight: CGFloat = 0
+    @State private var showCards = CommandLine.arguments.contains("--show-cards")
+    @ObservedObject private var layout = CardLayout.shared
 
     /// Tallest the scroll area may grow before it scrolls: the screen minus menu bar, header and footer.
     private var maxScrollHeight: CGFloat {
@@ -34,9 +36,8 @@ struct ContentView: View {
                     updateBanner
                 }
                 Divider().opacity(0.4)
-                scrollableContent
+                if showCards { CardSettings() } else { scrollableContent }
                 Divider().opacity(0.4)
-                if showCodexOptions && codexPosition != .hidden { codexOptions }
                 footer
             }
         }
@@ -44,6 +45,7 @@ struct ContentView: View {
         // Each time the panel opens it starts with every card closed.
         .onReceive(NotificationCenter.default.publisher(for: .quotaWindowWillShow)) { _ in
             if !expanded.isEmpty { expanded = [] }
+            showCards = false
         }
     }
 
@@ -58,7 +60,7 @@ struct ContentView: View {
                     .frame(width: 20, height: 20)
             }
 
-            Text("QuotaWindow")
+            Text(showCards ? "Cards" : "QuotaWindow")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.primary)
 
@@ -111,8 +113,6 @@ struct ContentView: View {
         }
     }
 
-    @AppStorage("codexPosition") private var codexPosition = CodexPosition.afterClaude
-
     private var codexCard: some View {
         CodexCard(expanded: expanded.contains("codex")) { toggleExpanded("codex") }
     }
@@ -124,57 +124,66 @@ struct ContentView: View {
                     staleBanner
                 }
 
-                if codexPosition == .first { codexCard }
-                PoolCard(
-                    pool: claudePool,
-                    isExpanded: expanded.contains("claude"),
-                    onToggleExpand: { toggleExpanded("claude") },
-                    onRetryLogin: { service.refresh() }
-                ) {
-                    claudeExpandedDetails
+                ForEach(layout.visible, id: \.self) { card($0) }
+                if layout.visible.isEmpty {
+                    Text("All cards are hidden").font(.system(size: 11)).foregroundStyle(.secondary).padding(.vertical, 20)
                 }
-                if codexPosition == .afterClaude { codexCard }
-
-                PoolCard(
-                    pool: antigravityPool(
-                        id: "ag-gemini",
-                        title: "Antigravity › Gemini",
-                        rawGroupName: "Gemini Models",
-                        groupKey: "Gemini",
-                        accent: Color(red: 0x42 / 255.0, green: 0x85 / 255.0, blue: 0xF4 / 255.0),
-                        showWeeklySwitch: true
-                    ),
-                    isExpanded: expanded.contains("ag-gemini"),
-                    onToggleExpand: { toggleExpanded("ag-gemini") },
-                    onRetryLogin: { agy.refresh() }
-                ) {
-                    agExpandedDetails(
-                        groupKey: "Gemini",
-                        showShared: expanded.contains("ag-gemini")
-                    )
-                }
-
-                PoolCard(
-                    pool: antigravityPool(
-                        id: "ag-claude",
-                        title: "Antigravity › Claude",
-                        rawGroupName: "Claude and GPT models",
-                        groupKey: "Claude",
-                        accent: Color(red: 0xD9 / 255.0, green: 0x77 / 255.0, blue: 0x57 / 255.0),
-                        showWeeklySwitch: true
-                    ),
-                    isExpanded: expanded.contains("ag-claude"),
-                    onToggleExpand: { toggleExpanded("ag-claude") },
-                    onRetryLogin: { agy.refresh() }
-                ) {
-                    agExpandedDetails(
-                        groupKey: "Claude",
-                        showShared: expanded.contains("ag-claude") && !expanded.contains("ag-gemini")
-                    )
-                }
-                if codexPosition == .last { codexCard }
             }
             .padding(14)
+        }
+    }
+
+    @ViewBuilder private func card(_ id: String) -> some View {
+        switch id {
+        case "claude":
+            PoolCard(
+                pool: claudePool,
+                isExpanded: expanded.contains("claude"),
+                onToggleExpand: { toggleExpanded("claude") },
+                onRetryLogin: { service.refresh() }
+            ) {
+                claudeExpandedDetails
+            }
+        case "codex":
+            codexCard
+        case "ag-gemini":
+            PoolCard(
+                pool: antigravityPool(
+                    id: "ag-gemini",
+                    title: "Antigravity › Gemini",
+                    rawGroupName: "Gemini Models",
+                    groupKey: "Gemini",
+                    accent: Color(red: 0x42 / 255.0, green: 0x85 / 255.0, blue: 0xF4 / 255.0),
+                    showWeeklySwitch: true
+                ),
+                isExpanded: expanded.contains("ag-gemini"),
+                onToggleExpand: { toggleExpanded("ag-gemini") },
+                onRetryLogin: { agy.refresh() }
+            ) {
+                agExpandedDetails(
+                    groupKey: "Gemini",
+                    showShared: expanded.contains("ag-gemini")
+                )
+            }
+        default:
+            PoolCard(
+                pool: antigravityPool(
+                    id: "ag-claude",
+                    title: "Antigravity › Claude",
+                    rawGroupName: "Claude and GPT models",
+                    groupKey: "Claude",
+                    accent: Color(red: 0xD9 / 255.0, green: 0x77 / 255.0, blue: 0x57 / 255.0),
+                    showWeeklySwitch: true
+                ),
+                isExpanded: expanded.contains("ag-claude"),
+                onToggleExpand: { toggleExpanded("ag-claude") },
+                onRetryLogin: { agy.refresh() }
+            ) {
+                agExpandedDetails(
+                    groupKey: "Claude",
+                    showShared: expanded.contains("ag-claude") && !expanded.contains("ag-gemini")
+                )
+            }
         }
     }
 
@@ -245,9 +254,7 @@ struct ContentView: View {
             runOutETA: nil,
             weekUsedUp: (data?.weeklyPercentage ?? 0) >= 1,
             stillAvailable: stillAvailable(excluding: "claude"),
-            autowake: aw,
-            suggestion: habits.providers["claude"]?.suggest,
-            firstUse: habits.providers["claude"]?.firstUse
+            autowake: aw
         )
     }
 
@@ -294,9 +301,7 @@ struct ContentView: View {
             runOutETA: g.flatMap { agy.runOut(for: $0) },
             weekUsedUp: g?.weekUsedUp ?? false,
             stillAvailable: stillAvailable(excluding: id),
-            autowake: aw,
-            suggestion: habits.providers["antigravity"]?.suggest,
-            firstUse: habits.providers["antigravity"]?.firstUse
+            autowake: aw
         )
     }
 
@@ -545,33 +550,24 @@ struct ContentView: View {
         return "Mac mini quota check failing" + (lastOK.map { " since \(PoolFormatting.shortOrTime($0))" } ?? "")
     }
 
-    @AppStorage("codexVisiblePosition") private var visiblePosition = CodexPosition.afterClaude
-    @State private var showCodexOptions = CommandLine.arguments.contains("--show-codex-options")
-
-    private var codexOptions: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                ForEach(CodexPosition.allCases.filter { $0 != .hidden }, id: \.self) { position in
-                    Button {
-                        visiblePosition = position
-                        codexPosition = position
-                        autowake.positionChanged(position)
-                    } label: {
-                        Text(position.label)
-                            .font(.system(size: 11, weight: .medium))
-                            .padding(.horizontal, 9).padding(.vertical, 5)
-                            .background(position == codexPosition ? Color.teal.opacity(0.22) : Color.primary.opacity(0.06),
-                                        in: RoundedRectangle(cornerRadius: 6))
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }
-            }
-
-        }.padding(.top, 10)
+    @ViewBuilder private var footer: some View {
+        if showCards { cardsFooter } else { mainFooter }
     }
 
-    private var footer: some View {
-        HStack(spacing: 8) {
+    private var cardsFooter: some View {
+        HStack {
+            Button("Quit QuotaWindow") { NSApplication.shared.terminate(nil) }.foregroundStyle(.secondary)
+            Spacer()
+            Button("Done") { showCards = false }.keyboardShortcut(.defaultAction)
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 11.5, weight: .medium))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var mainFooter: some View {
+        HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
                 if let data = service.usageData {
                     Text("Updated \(data.lastUpdatedFormatted)")
@@ -597,29 +593,6 @@ struct ContentView: View {
             Spacer()
 
             Button {
-                if codexPosition != .hidden {
-                    visiblePosition = codexPosition
-                    codexPosition = .hidden
-                    showCodexOptions = false
-                } else {
-                    codexPosition = visiblePosition == .hidden ? .afterClaude : visiblePosition
-                }
-                autowake.positionChanged(codexPosition)
-            } label: {
-                Label(codexPosition == .hidden ? "Show Codex" : "Hide Codex",
-                      systemImage: codexPosition == .hidden ? "eye" : "eye.slash")
-                    .font(.system(size: 11, weight: .medium)).fixedSize()
-            }
-            .buttonStyle(.plain)
-            .help("The clock on the card controls daily prewarm.")
-            if codexPosition != .hidden {
-                Button { showCodexOptions.toggle() } label: {
-                    Label("Order", systemImage: "arrow.up.arrow.down")
-                        .font(.system(size: 11)).fixedSize()
-                }.buttonStyle(.plain).help("Move the Codex card")
-            }
-
-            Button {
                 service.refresh()
                 agy.refresh()
                 autowake.refresh(maxAge: 0)
@@ -636,14 +609,12 @@ struct ContentView: View {
             .help("Refresh")
             .disabled(service.isLoading || agy.isLoading)
 
-            Button {
-                NSApplication.shared.terminate(nil)
-            } label: {
-                Image(systemName: "power")
+            Button { showCards = true } label: {
+                Image(systemName: "slider.horizontal.3").frame(width: 14, height: 14)
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help("Quit QuotaWindow")
+            .help("Order, hide or show cards")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

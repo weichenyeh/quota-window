@@ -94,30 +94,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let isStale = data?.isStale ?? false
 
-        // Each number sits next to its provider's logo.
+        // Each number sits next to its provider's logo, in the order of the cards; hidden cards stay out.
         var items: [MenuBarLabel.Item] = []
-        if let label = data?.menuBarLabel, !label.isEmpty {
-            items.append(.init(icon: "claude", text: isStale ? "⚠ \(label)" : label))
-        }
-        if let u = agy.usage {
-            var agParts: [String] = []
-            // A pool whose week is used up shows "–", so it reads as "no quota" rather than vanishing.
-            for (raw, letter) in [("Gemini Models", "G"), ("Claude and GPT models", "C")] {
-                guard let grp = u.group(named: raw) else { continue }
-                if grp.weekUsedUp {
-                    agParts.append("\(letter) –")
-                } else if let five = grp.fiveHour {
-                    agParts.append("\(letter) \(Int((five.used * 100).rounded()))%")
+        let layout = CardLayout.shared
+        for id in layout.visible {
+            switch id {
+            case "claude":
+                if let label = data?.menuBarLabel, !label.isEmpty {
+                    items.append(.init(icon: "claude", text: isStale ? "⚠ \(label)" : label))
                 }
+            case "codex":
+                items.append(codexItem)
+            default:
+                // Both Antigravity pools share one logo, placed where the first of them sits.
+                guard let u = agy.usage, id == layout.visible.first(where: { $0.hasPrefix("ag-") }) else { continue }
+                let parts: [String] = layout.visible.compactMap { pool in
+                    guard pool.hasPrefix("ag-"),
+                          let grp = u.group(named: pool == "ag-gemini" ? "Gemini Models" : "Claude and GPT models") else { return nil }
+                    let letter = pool == "ag-gemini" ? "G" : "C"
+                    // A pool whose week is used up shows "–", so it reads as "no quota" rather than vanishing.
+                    if grp.weekUsedUp { return "\(letter) –" }
+                    return grp.fiveHour.map { "\(letter) \(Int(($0.used * 100).rounded()))%" }
+                }
+                if !parts.isEmpty { items.append(.init(icon: "antigravity", text: parts.joined(separator: " · "))) }
             }
-            if !agParts.isEmpty {
-                items.append(.init(icon: "antigravity", text: agParts.joined(separator: " · ")))
-            }
-        }
-        if let item = codexItem {
-            let index = autowake.position == .first ? 0 : autowake.position == .last ? items.count :
-                (items.first?.icon == "claude" ? 1 : 0)
-            items.insert(item, at: index)
         }
         if let img = MenuBarLabel.image(for: items) {
             button.image = img
@@ -130,8 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.toolTip = menuBarTooltip(claude: data)
     }
 
-    private var codexItem: MenuBarLabel.Item? {
-        guard !autowake.codexHidden else { return nil }
+    private var codexItem: MenuBarLabel.Item {
         guard let u = autowake.codex, !u.stale, let used = u.usedPercent,
               (u.resetsAt ?? 0) > Date().timeIntervalSince1970 else { return .init(icon: "codex", text: "–") }
         return .init(icon: "codex", text: String(Int(used.rounded())) + "%")
@@ -139,24 +138,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Hover text: what each number in the menu bar means, in full.
     private func menuBarTooltip(claude data: UsageData?) -> String {
-        var lines: [String] = []
-        if let d = data {
-            var line = "Claude — session \(Int(d.sessionPercentage * 100))%"
-            if let r = d.sessionResetLabel { line += " (\(r.lowercased()))" }
-            line += " · weekly \(Int(d.weeklyPercentage * 100))%"
-            lines.append(line)
+        func line(_ name: String, _ session: Double, _ reset: String?, _ weekly: Double) -> String {
+            "\(name) — session \(Int((session * 100).rounded()))%" + (reset.map { " (\($0.lowercased()))" } ?? "")
+                + " · weekly \(Int((weekly * 100).rounded()))%"
         }
-        if let u = agy.usage {
-            for g in u.groups {
-                var line = "Antigravity \(g.name) — session \(Int(((g.fiveHour?.used ?? 0) * 100).rounded()))%"
-                if let r = g.fiveHour?.sessionResetLabel { line += " (\(r.lowercased()))" }
-                line += " · weekly \(Int(((g.weekly?.used ?? 0) * 100).rounded()))%"
-                lines.append(line)
+        var lines: [String] = CardLayout.shared.visible.compactMap { id in
+            switch id {
+            case "claude":
+                return data.map { line("Claude", $0.sessionPercentage, $0.sessionResetLabel, $0.weeklyPercentage) }
+            case "codex":
+                return "Codex — session " + codexItem.text + " · Mac mini"
+            default:
+                return agy.usage?.group(named: id == "ag-gemini" ? "Gemini Models" : "Claude and GPT models").map {
+                    line("Antigravity \($0.name)", $0.fiveHour?.used ?? 0, $0.fiveHour?.sessionResetLabel, $0.weekly?.used ?? 0)
+                }
             }
-        }
-        if let item = codexItem {
-            let index = autowake.position == .first ? 0 : autowake.position == .last ? lines.count : (data == nil ? 0 : 1)
-            lines.insert("Codex — session " + item.text + " · Mac mini", at: index)
         }
         if let d = data { lines.append("Updated \(d.lastUpdatedFormatted)\(d.isStale ? " · stale" : "")") }
         return lines.isEmpty ? "AI Usage" : lines.joined(separator: "\n")
@@ -292,6 +288,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Combine observers
 
     private func observeService() {
+        // objectWillChange fires before the new layout is in place, hence the hop to the next run loop.
+        CardLayout.shared.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.updateIcon(data: self.latestClaude)
+                self.autowake.refreshCodex()
+            }
+            .store(in: &cancellables)
         service.$usageData
             .receive(on: DispatchQueue.main)
             .sink { [weak self] data in
@@ -316,7 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
-        autowake.$codex.combineLatest(autowake.$position)
+        autowake.$codex
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self else { return }
@@ -395,13 +400,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environmentObject(self.agySessions)
                 .environmentObject(self.habits)
                 .background(Color(nsColor: .windowBackgroundColor))
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 2
-            if let img = renderer.nsImage,
-               let tiff = img.tiffRepresentation,
-               let rep = NSBitmapImageRep(data: tiff),
-               let png = rep.representation(using: .png, properties: [:]) {
-                try? png.write(to: out)
+            // A real window kept off screen: ImageRenderer cannot draw text fields and switches.
+            let host = NSHostingView(rootView: view)
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            if args.contains("--dark") { window.appearance = NSAppearance(named: .darkAqua) }
+            window.contentView = host
+            window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+            window.orderBack(nil)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            host.layoutSubtreeIfNeeded()
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: out)
             }
             try? (self.statusItem.button?.toolTip ?? "").write(
                 to: out.deletingPathExtension().appendingPathExtension("tooltip.txt"),

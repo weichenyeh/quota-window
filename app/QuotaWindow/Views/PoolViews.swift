@@ -32,8 +32,6 @@ struct QuotaPool: Identifiable {
     var weekUsedUp: Bool = false
     var stillAvailable: [PoolRoom] = []  // other pools with room left, shown when this week is used up
     var autowake: AutowakeStatus?
-    var suggestion: [String: String]?
-    var firstUse: [String: String]?  // usual first use, the basis of `suggestion`
 
     /// When the next daily request that can open a window goes out; nil while Daily is off.
     /// With the week used up, runs before the reset send nothing, so the first one after it counts.
@@ -76,15 +74,6 @@ struct PoolCard<ExpandedContent: View>: View {
                 usedUpBlock
             } else if pool.hasData {
                 barsBlock
-                DayTimeline(
-                    accent: pool.accent,
-                    sessionUsed: pool.sessionUsed,
-                    sessionReset: pool.sessionReset,
-                    dailyEnabled: pool.dailyEnabled,
-                    todaySlot: pool.autowake?.todaySlot(),
-                    skipZeroWindow: pool.id == "ag-gemini",
-                    nextText: pool.nextSendText
-                )
                 statusNotes
             } else if let msg = pool.loadingOrError {
                 HStack(spacing: 8) {
@@ -176,7 +165,7 @@ struct PoolCard<ExpandedContent: View>: View {
 
             switchChip(
                 // Off shows no time: a greyed-out time still reads as "set for 17:00".
-                label: pool.autowake == nil ? "–" : pool.dailyEnabled ? (pool.nextSend.map(PoolFormatting.timeOrWeekday) ?? "Daily") : "Off",
+                label: pool.autowake == nil ? "–" : pool.dailyEnabled ? "Daily" + (pool.nextSend.map { " " + PoolFormatting.timeOrWeekday($0) } ?? "") : "Off",
                 symbol: "clock",
                 on: pool.dailyEnabled,
                 helpText: dailyHelp
@@ -225,7 +214,7 @@ struct PoolCard<ExpandedContent: View>: View {
     private var dailyHelp: String {
         let state = pool.dailyEnabled ? "On" : "Off"
         guard let s = pool.autowake else { return "\(state): prewarm the 5-hour window at a set time" }
-        return "\(state): prewarm the 5-hour window at \(s.weekday ?? "–") on weekdays, \(s.weekend ?? "–") on weekends"
+        return "\(state): prewarm the 5-hour window at \(s.weekday ?? "–") on weekdays, \(s.weekend ?? "–") on weekends\n\(pool.nextSendText)"
     }
 
     private var usedUpBlock: some View {
@@ -252,9 +241,11 @@ struct PoolCard<ExpandedContent: View>: View {
                 .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
             }
-            Label(pool.nextSendText, systemImage: pool.dailyEnabled ? "arrow.right.circle" : "pause.circle")
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(pool.dailyEnabled ? pool.accent : .secondary)
+            if pool.dailyEnabled {
+                Label(pool.nextSendText, systemImage: "arrow.right.circle")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(pool.accent)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -396,111 +387,9 @@ struct PoolBarRow: View {
     }
 }
 
-struct DayTimeline: View {
-    let accent: Color
-    let sessionUsed: Double?
-    let sessionReset: Date?
-    let dailyEnabled: Bool
-    let todaySlot: Date?
-    let skipZeroWindow: Bool
-    let nextText: String
-
-    var body: some View {
-        let now = Date()
-        let cal = Calendar.current
-        let dayStart = cal.startOfDay(for: now)
-        let dayEnd = dayStart.addingTimeInterval(24 * 3600)
-
-        let hasActiveWindow: Bool = {
-            guard let r = sessionReset else { return false }
-            if skipZeroWindow && (sessionUsed ?? 0) <= 0 { return false }
-            return r > dayStart && r.addingTimeInterval(-5 * 3600) < dayEnd
-        }()
-
-        let activeSpan: (Date, Date)? = hasActiveWindow ? sessionReset.map { ($0.addingTimeInterval(-5 * 3600), $0) } : nil
-        let plannedSpan: (Date, Date)? = (!hasActiveWindow && dailyEnabled) ? todaySlot.map { ($0, $0.addingTimeInterval(5 * 3600)) } : nil
-        let displaySpan = activeSpan ?? plannedSpan
-
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text("Today")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.tertiary)
-                Spacer()
-                Text(nextText)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(dailyEnabled ? accent : Color.secondary)
-            }
-
-            GeometryReader { geo in
-                let w = geo.size.width
-                let frac: (Date) -> CGFloat = { d in
-                    CGFloat(min(1, max(0, d.timeIntervalSince(dayStart) / (24 * 3600))))
-                }
-
-                ZStack(alignment: .leading) {
-                    // Base 24h track
-                    Capsule()
-                        .fill(Color.primary.opacity(0.08))
-                        .frame(height: 6)
-                        .frame(maxHeight: .infinity, alignment: .center)
-
-                    // Active or planned 5h window
-                    if let (ws, we) = displaySpan {
-                        let x1 = frac(max(ws, dayStart)) * w
-                        let x2 = frac(min(we, dayEnd)) * w
-                        if x2 > x1 {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(accent.opacity(activeSpan != nil ? 0.34 : 0.16))
-                                .frame(width: max(3, x2 - x1), height: 8)
-                                .offset(x: x1)
-                        }
-                        if we >= dayStart && we <= dayEnd {
-                            Rectangle()
-                                .fill(accent.opacity(0.85))
-                                .frame(width: 1.5, height: 10)
-                                .offset(x: max(0, min(w - 1.5, frac(we) * w - 0.75)))
-                        }
-                    }
-
-                    // Prewarm slot triangle
-                    if dailyEnabled, let slot = todaySlot, slot >= dayStart && slot <= dayEnd {
-                        let sx = max(4, min(w - 4, frac(slot) * w))
-                        Image(systemName: "arrowtriangle.up.fill")
-                            .font(.system(size: 6))
-                            .foregroundStyle(accent)
-                            .offset(x: sx - 3, y: 6)
-                    }
-
-                    // Current time marker
-                    let nx = max(0, min(w - 1.5, frac(now) * w))
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.55))
-                        .frame(width: 1.5, height: 12)
-                        .offset(x: nx)
-                }
-            }
-            .frame(height: 16)
-            .help("▲ prewarm time · shaded band = current 5-hour window, ending at its reset · dark line = now")
-
-            HStack {
-                ForEach([0, 6, 12, 18, 24], id: \.self) { h in
-                    Text(String(format: "%02d", h))
-                        .font(.system(size: 8.5, design: .monospaced))
-                        .foregroundStyle(.quaternary)
-                    if h != 24 { Spacer() }
-                }
-            }
-        }
-        .padding(.top, 2)
-    }
-}
-
 struct PoolScheduleEditor: View {
     @EnvironmentObject var autowake: AutowakeService
     let pool: QuotaPool
-    @State private var draftWeekday: String?
-    @State private var draftWeekend: String?
 
     private var busy: Bool { autowake.busy.contains(pool.serviceKey) }
 
@@ -536,8 +425,11 @@ struct PoolScheduleEditor: View {
 
     private func dailySection(_ s: AutowakeStatus) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                sectionHeader("clock", "Daily", note: pool.groupKey.map { $0 == "Gemini" ? "same times as AG Claude" : "same times as AG Gemini" })
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 7) {
+                    TimeField(label: "Weekdays", saved: s.weekday, busy: busy) { save($0, s.weekend) }
+                    TimeField(label: "Weekends", saved: s.weekend, busy: busy) { save(s.weekday, $0) }
+                }
                 Spacer()
                 smallButton("Prewarm now", symbol: "paperplane") {
                     if let g = pool.groupKey {
@@ -549,27 +441,9 @@ struct PoolScheduleEditor: View {
                 .disabled(busy)
                 .help("Send one request to this pool now, whatever the schedule")
             }
-
-            timeRow("Weekdays", value: draftWeekday ?? s.weekday, current: s.weekday, key: "weekday",
-                    step: { draftWeekday = shift(draftWeekday ?? s.weekday, by: $0) },
-                    take: { draftWeekday = $0 })
-            timeRow("Weekends", value: draftWeekend ?? s.weekend, current: s.weekend, key: "weekend",
-                    step: { draftWeekend = shift(draftWeekend ?? s.weekend, by: $0) },
-                    take: { draftWeekend = $0 })
-
-            let wd = draftWeekday ?? s.weekday
-            let we = draftWeekend ?? s.weekend
-            if (draftWeekday != nil && draftWeekday != s.weekday) || (draftWeekend != nil && draftWeekend != s.weekend) {
-                HStack(spacing: 8) {
-                    Spacer()
-                    smallButton("Cancel") { draftWeekday = nil; draftWeekend = nil }
-                    // The server turns Daily on together with the new times, so the button says so.
-                    smallButton(pool.dailyEnabled ? "Apply" : "Save and turn on", prominent: true) {
-                        autowake.perform(pool.serviceKey, ["set", wd ?? "06:00", we ?? "06:00"] + (pool.groupKey.map { [$0] } ?? []))
-                        draftWeekday = nil
-                        draftWeekend = nil
-                    }
-                }
+            if let g = pool.groupKey {
+                Text("Same times as Antigravity › \(g == "Gemini" ? "Claude" : "Gemini")")
+                    .font(.system(size: 10.5)).foregroundStyle(.tertiary)
             }
 
             if let line = dailyStatus(s) {
@@ -580,7 +454,12 @@ struct PoolScheduleEditor: View {
         }
     }
 
-    /// "Last today 15:00 OK". The next run is on the card's Today row; a run skipped while off is not worth a line.
+    /// The server turns Daily on together with the new times, so saving a time is enough.
+    private func save(_ weekday: String?, _ weekend: String?) {
+        autowake.perform(pool.serviceKey, ["set", weekday ?? "06:00", weekend ?? "06:00"] + (pool.groupKey.map { [$0] } ?? []))
+    }
+
+    /// "Last today 15:00 OK". The next run is on the card's Daily chip; a run skipped while off is not worth a line.
     private func dailyStatus(_ s: AutowakeStatus) -> (text: String, warn: Bool)? {
         guard s.lastOutcome != "disabled", let last = s.lastLabel else { return nil }
         return (last, !s.lastOK && s.lastOutcome != "used_up")
@@ -611,40 +490,6 @@ struct PoolScheduleEditor: View {
         }
     }
 
-    private func timeRow(_ label: String, value: String?, current: String?, key: String,
-                         step: @escaping (Int) -> Void, take: @escaping (String) -> Void) -> some View {
-        HStack(spacing: 6) {
-            Text(label).font(.system(size: 11)).foregroundStyle(.tertiary).frame(width: 66, alignment: .leading)
-            stepButton("minus") { step(-30) }
-            Text(value ?? "--:--").font(.system(size: 11.5, weight: .medium, design: .monospaced)).frame(width: 44)
-            stepButton("plus") { step(30) }
-            // The suggested time sits beside the value it would replace; one click fills it in, Apply sends it.
-            if let sug = pool.suggestion?[key], sug != value {
-                Button { take(sug) } label: {
-                    Text("suggested \(sug)")
-                        .font(.system(size: 10.5))
-                        .underline(true, color: Color.secondary.opacity(0.4))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .padding(.leading, 4)
-                .help(pool.firstUse?[key].map { "You usually start around \($0); prewarming four hours earlier makes the first window reset about an hour into your work, so a fresh one covers the rest. Click to fill in, then Apply." }
-                      ?? "Four hours before your usual first use. Click to fill in, then Apply.")
-            }
-            Spacer()
-        }
-    }
-
-    private func stepButton(_ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 9, weight: .bold))
-                .frame(width: 18, height: 18)
-                .background(Circle().fill(Color.primary.opacity(0.08)))
-        }
-        .buttonStyle(.plain)
-        .disabled(busy)
-    }
-
     private func smallButton(_ title: String, symbol: String? = nil, prominent: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
@@ -660,11 +505,6 @@ struct PoolScheduleEditor: View {
         .buttonStyle(.plain)
     }
 
-    private func shift(_ value: String?, by minutes: Int) -> String {
-        let p = (value ?? "06:00").split(separator: ":").compactMap { Int($0) }
-        let total = ((p.first ?? 6) * 60 + (p.last ?? 0) + minutes + 1440) % 1440
-        return String(format: "%02d:%02d", total / 60, total % 60)
-    }
 }
 
 enum PoolFormatting {

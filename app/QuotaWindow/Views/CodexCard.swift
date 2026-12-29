@@ -1,17 +1,5 @@
 import SwiftUI
 
-enum CodexPosition: String, CaseIterable {
-    case first, afterClaude, last, hidden
-    var label: String {
-        switch self {
-        case .first: return "First"
-        case .afterClaude: return "After Claude"
-        case .last: return "Last"
-        case .hidden: return "Hide Codex"
-        }
-    }
-}
-
 struct CodexCard: View {
     @EnvironmentObject var service: AutowakeService
     let expanded: Bool

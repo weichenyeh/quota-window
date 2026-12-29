@@ -136,7 +136,7 @@ final class AutowakeService: ObservableObject {
     @Published var codexUnavailable = false
 
     func refreshCodex(maxAge: TimeInterval = 60) {
-        guard !queryingCodex, !codexHidden else { return }
+        guard !queryingCodex, CardLayout.shared.isVisible("codex") else { return }
         if let usage = codex, Date().timeIntervalSince(usage.readAt) < maxAge { return }
         queryingCodex = true
         quotaQueue.async { [weak self] in
@@ -149,13 +149,6 @@ final class AutowakeService: ObservableObject {
                 self.codex = parsed
             }
         }
-    }
-
-    @Published private(set) var position = CodexPosition(rawValue: UserDefaults.standard.string(forKey: "codexPosition") ?? "") ?? .afterClaude
-    var codexHidden: Bool { position == .hidden }
-    func positionChanged(_ next: CodexPosition) {
-        position = next
-        if !codexHidden { refreshCodex(maxAge: 0) }
     }
 
     func refresh(maxAge: TimeInterval = 15 * 60) {
