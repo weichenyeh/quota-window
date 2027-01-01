@@ -154,6 +154,14 @@ git pull && ./install.sh      # 更新，前一版保留於 ~/.quotawindow/backu
 - **維護情況**：由一人維護並每日使用，於空閒時間修正。[提交紀錄](https://github.com/weichenyeh/quota-window/commits/main)可查看進行中的工作，[更新紀錄](CHANGELOG.md)列出各版本的變更。
 - **後續規劃**：驗證 macOS 13 至 15。進入 1.0 的條件見[版號的意義](RELEASING.md#what-a-number-promises)（英文）。
 
+### 支持本專案
+
+QuotaWindow 免費提供，所有功能皆可使用。若它讓您少等了一輪額度，歡迎：
+
+- **[於 Ko-fi 請作者喝杯咖啡](https://ko-fi.com/weichenyeh)**
+- **為本專案加上星號**，讓更多人找得到
+- **[回報在哪一步停住](https://github.com/weichenyeh/quota-window/issues/new/choose)**，這是目前最有幫助的事
+
 ## 相關文件
 
 | | 文件 | 內容 |

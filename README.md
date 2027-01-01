@@ -154,6 +154,14 @@ Your home folder and email addresses are replaced, and nothing is sent anywhere.
 - **How it is maintained.** One person uses it every day and fixes it in spare time. [Commits](https://github.com/weichenyeh/quota-window/commits/main) show what is being worked on, and the [changelog](CHANGELOG.md) what changed.
 - **What comes next.** Checks on macOS 13 to 15. The [conditions for 1.0](RELEASING.md#what-a-number-promises) are listed.
 
+### Support
+
+QuotaWindow is free, and every feature stays free. If it saved you a wait:
+
+- **[Buy me a coffee on Ko-fi](https://ko-fi.com/weichenyeh)**
+- **Star this repository**, so that other people can find it
+- **[Say where you got stuck](https://github.com/weichenyeh/quota-window/issues/new/choose)**, which helps the most right now
+
 ## Documents
 
 | | Document | Contents |
