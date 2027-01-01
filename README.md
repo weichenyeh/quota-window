@@ -4,7 +4,7 @@ English · [繁體中文](README.zh-TW.md)
 
 **Your Claude Code, Codex and Antigravity quota in the Mac menu bar, and prewarm to make it reset while you work.**
 
-![The menu bar shows the share used for each service; the panel shows every quota with its reset time. With prewarm the same afternoon has 3.5 hours of work instead of 2.5](docs/images/hero.png)
+![QuotaWindow: Claude Code, Codex and Antigravity quota in the Mac menu bar. Two quotas, one afternoon](docs/images/hero.en.png)
 
 | | Feature | What it means |
 |:-:|---|---|
@@ -87,9 +87,9 @@ Click the menu bar item to open the panel. Each quota has one card.
 
 **A window starts with your first message and resets five hours later.** Prewarm sends one short message before work, so the reset falls within your working hours.
 
-![With and without prewarm, for a window that lasts 2.5 hours of work](docs/images/prewarm.en.svg)
+![Without prewarm, the first quota is used up at 15:30 and you wait until 18:00. With one message sent at 10:30, the second quota starts at 15:30](docs/images/prewarm.en.gif)
 
-The example assumes one window lasts 2.5 hours of work. Prewarm uses a little quota and adds none. To set it up, see [One Mac or two](#one-mac-or-two).
+The example assumes one quota lasts 2.5 hours of work, so the best time to prewarm is 2.5 hours before you start. Prewarm adds no quota: the message uses a little, and everything still counts toward the weekly quota. To set it up, see [One Mac or two](#one-mac-or-two).
 
 ## How it works
 

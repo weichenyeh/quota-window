@@ -87,28 +87,6 @@ def how(t):
     return a
 
 
-def prewarm(t):
-    """One worked example: a full window lasts 2.5 hours of work, which starts at 16:00."""
-    a = Art(880, 330, t["prewarm"])
-    x = lambda hour: 190 + (hour - 12) * 66
-    for h in range(12, 23):
-        a.add(f'<line x1="{x(h)}" y1="52" x2="{x(h)}" y2="262" stroke="{LINE}" stroke-width="1"/>'); a.text(f"{h}:00", x(h), 42, 12, DIM, 400, "middle")
-    a.add(f'<line x1="{x(16)}" y1="48" x2="{x(16)}" y2="266" stroke="{TEXT}" stroke-width="2"/>')
-    a.icon("work", x(16) - 9, 272, 18, TEXT); a.text(t["start"], x(16), 308, 13, TEXT, 600, "middle")
-    def bar(y, h0, h1, color, label, icon):
-        a.add(f'<rect x="{x(h0) + 2}" y="{y}" width="{x(h1) - x(h0) - 4}" height="34" rx="7" fill="{color}" fill-opacity=".26" stroke="{color}"/>')
-        a.icon(icon, x(h0) + 10, y + 9, 16, color); a.text(label, x(h0) + 32, y + 22, 12.5, TEXT, 600)
-    a.text(t["without"], 24, 94, 15, TEXT, 700); a.text(t["hours"][0], 24, 116, 13, RED, 600)
-    bar(78, 16, 18.5, GREEN, t["working"], "gauge"); bar(78, 18.5, 21, RED, t["waiting"], "wait")
-    a.icon("reset", x(21) - 9, 118, 18); a.text(t["reset"], x(21) + 14, 132, 12.5, BLUE, 600)
-    a.text(t["with"], 24, 194, 15, TEXT, 700); a.text(t["hours"][1], 24, 216, 13, GREEN, 600)
-    a.icon("send", x(12) - 9, 218, 18); a.text(t["sent"], x(12) + 14, 232, 12.5, BLUE, 600)
-    a.add(f'<line x1="{x(12)}" y1="195" x2="{x(16)}" y2="195" stroke="{BLUE}" stroke-width="2" stroke-dasharray="3 5"/>')
-    bar(178, 16, 17, GREEN, "", "gauge"); bar(178, 17, 19.5, GREEN, t["again"], "gauge"); bar(178, 19.5, 22, RED, t["waiting"], "wait")
-    a.icon("reset", x(17) - 9, 218, 18); a.text(t["reset"], x(17) + 14, 232, 12.5, BLUE, 600)
-    return a
-
-
 def two(t):
     a = Art(880, 356, t["two"])
     a.box(24, 24, 246, 308, "none", LINE, True); a.icon("laptop", 42, 38); a.text(t["work"], 72, 55, 15, DIM, 600)
@@ -131,14 +109,10 @@ def two(t):
 WORDS = {
     "en": dict(how="QuotaWindow asks three command line tools on your Mac; each uses its own sign-in to reach its provider", mac="Your Mac", providers="Providers",
                nocred="Holds no credentials", nonet="Opens no connection", own="Your own sign-in", ask="Quota query", answer=["Share used,", "reset time"],
-               prewarm="Without prewarm a window started at 16:00 resets at 21:00; with a message sent at 12:00 it resets at 17:00", without="Without prewarm", hours=["2.5 h of work", "3.5 h of work"],
-               start="Work starts", working="In use", waiting="Used up", reset="Reset", sent="Message sent, window starts", again="In use", **{"with": "With prewarm"},
                two="The work Mac sets times over SSH; the always-on Mac sends the messages", work="Work Mac", always="Always-on Mac", panel="Quota and", panel2="schedule settings",
                schedule="Schedule", s1="Set the time", s2="Send at the set time", s3="The quota window starts", s4="Report the result"),
     "zh-TW": dict(how="QuotaWindow 向這台 Mac 上的三種命令列工具查詢額度，各工具以使用者自己的登入連線至服務商", mac="使用者的 Mac", providers="服務商",
                   nocred="不保存登入憑證", nonet="不直接連線網路", own="使用者自行登入", ask="查詢額度", answer=["已用比例", "重置時間"],
-                  prewarm="未預熱時，16:00 起算的額度於 21:00 重置；12:00 預熱後，於 17:00 重置", without="未預熱", hours=["可工作 2.5 小時", "可工作 3.5 小時"],
-                  start="開始工作", working="使用中", waiting="額度用盡", reset="重置", sent="送出訊息，開始計時", again="使用中", **{"with": "預熱"},
                   two="工作用的 Mac 經 SSH 設定時間，常開的 Mac 依排程送出訊息", work="工作用的 Mac", always="常開的 Mac", panel="顯示額度", panel2="設定排程",
                   schedule="預熱排程", s1="設定時間", s2="依時送出訊息", s3="額度開始計時", s4="回報結果"),
 }
@@ -146,7 +120,7 @@ WORDS = {
 if __name__ == "__main__":
     out = DOCS / "images"
     for lang, t in WORDS.items():
-        for name, draw in (("how-it-works", how), ("prewarm", prewarm), ("two-macs", two)):
+        for name, draw in (("how-it-works", how), ("two-macs", two)):
             draw(t).save(out / f"{name}.{lang}.svg")
     (DOCS / "icons").mkdir(exist_ok=True)
     for name in ("shield", "gauge", "laptop", "send", "signin", "chart", "terminal", "clock", "server", "reset", "key", "lock", "battery", "moon", "file"):
