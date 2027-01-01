@@ -156,7 +156,7 @@ git pull && ./install.sh      # 更新，前一版保留於 ~/.quotawindow/backu
 
 ### 支持本專案
 
-QuotaWindow 免費提供，所有功能皆可使用。若它讓您少等了一輪額度，歡迎：
+QuotaWindow 免費並開放原始碼。若它讓您少等了一輪額度，歡迎：
 
 - **[於 Ko-fi 請作者喝杯咖啡](https://ko-fi.com/weichenyeh)**
 - **為本專案加上星號**，讓更多人找得到

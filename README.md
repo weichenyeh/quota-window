@@ -156,7 +156,7 @@ Your home folder and email addresses are replaced, and nothing is sent anywhere.
 
 ### Support
 
-QuotaWindow is free, and every feature stays free. If it saved you a wait:
+QuotaWindow is free and open source. If it saved you a wait:
 
 - **[Buy me a coffee on Ko-fi](https://ko-fi.com/weichenyeh)**
 - **Star this repository**, so that other people can find it
