@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem / 通報安全問題
+    url: https://github.com/weichenyeh/quota-window/security/advisories/new
+    about: Goes only to the maintainer / 僅維護者可見

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 — not released yet
+## 0.1.0 — not released yet
 
 First release for other people to try.
 

@@ -5,8 +5,24 @@
 1. **Write it down.** Set the number in `VERSION`, and date its section in `CHANGELOG.md`. Run `./docs/screenshots.sh` if the panel changed.
 2. **Use it first.** Install it on both of the maintainer's Macs and use it for a day.
 3. **Try it as a stranger**, in a clean virtual machine: see below.
-4. **Tag it.** `git tag v0.9.0 && git push origin v0.9.0`. GitHub tests that commit again, checks that the tag matches `VERSION`, and publishes the changelog section.
+4. **Tag it.** `git tag v0.1.0 && git push origin v0.1.0`. GitHub tests that commit again, checks that the tag matches `VERSION`, and publishes the changelog section.
 5. **Check the page.** Open the release signed out of GitHub and install from it once.
+
+## What a number promises
+
+| Stage | Number | Who it is for | What it promises | Moves on when |
+|---|---|---|---|---|
+| Trial | none | The maintainer | Nothing | The clean Mac test passes, and it has been used for a day |
+| Preview | 0.1.0, 0.2.0, … | Anyone | It installs and can be removed completely. Settings and screens may still change | The three conditions below are met |
+| Stable | 1.0.0 and up | Anyone | An update keeps your settings. A breaking change gets a new major number | |
+
+**1.0.0 needs all three:**
+
+- [ ] Prewarm works with a single Mac.
+- [ ] Each supported macOS version passed the clean Mac test. A version that didn't is no longer listed as supported.
+- [ ] Someone who doesn't know the maintainer installed it from the README, and later updated it.
+
+Numbers follow [Semantic Versioning](https://semver.org): in 0.x, a change that people will notice raises the middle number, and a fix raises the last one.
 
 If a release is bad, fix it and publish the next number. Never move a tag.
 

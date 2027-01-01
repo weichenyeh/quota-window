@@ -13,7 +13,7 @@
 | ![](docs/icons/chart.svg) | **不消耗額度** | 查詢不送出訊息，亦不啟動五小時計時 |
 | ![](docs/icons/send.svg) | **預熱**（選用） | 於工作前啟動計時，使額度在工作期間重置 |
 
-> **預覽版本。** 已於 Apple 晶片、macOS 26 驗證；macOS 13 至 15 及 Intel 機型尚未驗證。
+> **預覽版本。** 1.0 之前，設定與介面仍可能改變（[版號的意義](RELEASING.md#what-a-number-promises)，英文）。已於 Apple 晶片、macOS 26 驗證；macOS 13 至 15 及 Intel 機型尚未驗證。
 
 ## 安裝
 
@@ -121,6 +121,7 @@ git pull && ./install.sh      # 更新，前一版保留於 ~/.quotawindow/backu
 | ![](docs/icons/file.svg) | [更新紀錄](CHANGELOG.md) | 各版本的變更（英文） |
 | ![](docs/icons/shield.svg) | [安全說明](SECURITY.md) | 憑證處理與問題通報（英文） |
 | ![](docs/icons/reset.svg) | [發行流程](RELEASING.md) | 測試與發行步驟（英文） |
+| ![](docs/icons/send.svg) | [參與方式](CONTRIBUTING.md) | 回報問題與提交修改（英文） |
 
 ## 授權
 

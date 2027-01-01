@@ -4,8 +4,8 @@
 Antigravity CLI, which use their own sign-ins. The README lists [what it reads and writes](README.md#how-it-works).
 With two Macs it also connects over SSH, and can send an optional heartbeat to a monitoring address you set.
 
-Versions before 0.9 had their own claude.ai sign-in window and kept the session key unencrypted in the app's preferences.
-0.9 removes that window, and deletes the stored key and cookies the first time it opens. To end that session as well, sign out of it in your Claude account settings.
+Builds made before the first release had their own claude.ai sign-in window and kept the session key unencrypted in the app's preferences.
+0.1.0 removes that window, and deletes the stored key and cookies the first time it opens. To end that session as well, sign out of it in your Claude account settings.
 
 Only the latest release gets fixes.
 

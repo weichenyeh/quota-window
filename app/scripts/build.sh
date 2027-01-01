@@ -32,7 +32,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# A build that isn't exactly a release says so: 0.9.0-dev.bb1809b
+# A build that isn't exactly a release says so: 0.1.0-dev.bb1809b
 if ! git -C "$PROJECT_DIR" describe --exact-match --tags --match "v$VERSION" HEAD >/dev/null 2>&1; then
   COMMIT="$(git -C "$PROJECT_DIR" rev-parse --short HEAD 2>/dev/null || true)"
   [ -z "$COMMIT" ] || VERSION="$VERSION-dev.$COMMIT"

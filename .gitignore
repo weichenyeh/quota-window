@@ -20,7 +20,8 @@ DerivedData/
 ._*
 .Spotlight-V100
 .Trashes
-Icon?
+# The name really ends in a carriage return. "Icon?" would also match docs/icons on a Mac.
+Icon[]
 
 # Swift Package Manager
 .build/

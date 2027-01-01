@@ -13,7 +13,7 @@ English · [繁體中文](README.zh-TW.md)
 | ![](docs/icons/chart.svg) | **No quota used** | A query sends no message and starts no five-hour window |
 | ![](docs/icons/send.svg) | **Prewarm** (optional) | Starts the window before work, so it resets while you are working |
 
-> **Preview release.** Verified on Apple silicon with macOS 26. macOS 13 to 15 and Intel Macs are not verified yet.
+> **Preview release.** Settings and screens may still change before 1.0 ([what a number promises](RELEASING.md#what-a-number-promises)). Verified on Apple silicon with macOS 26. macOS 13 to 15 and Intel Macs are not verified yet.
 
 ## Install
 
@@ -121,6 +121,7 @@ For anything else, [open an issue](https://github.com/weichenyeh/quota-window/is
 | ![](docs/icons/file.svg) | [Changelog](CHANGELOG.md) | What changed in each version |
 | ![](docs/icons/shield.svg) | [Security](SECURITY.md) | Credentials, and how to report a problem |
 | ![](docs/icons/reset.svg) | [Releasing](RELEASING.md) | How a version is tested and published |
+| ![](docs/icons/send.svg) | [Contributing](CONTRIBUTING.md) | Reporting a problem, and sending a change |
 
 ## License
 

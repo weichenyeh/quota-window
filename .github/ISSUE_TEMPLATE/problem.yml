@@ -1,0 +1,49 @@
+name: Something doesn't work / 回報問題
+description: Installing, reading a quota, prewarm or anything else
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Traditional Chinese, either is fine. Please leave out email addresses, credentials and conversation logs.
+        中英文皆可。請勿附上電子郵件、登入憑證或對話紀錄。
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it go wrong? / 發生在哪一步？
+      options:
+        - Installing or updating / 安裝或更新
+        - Reading a quota / 讀取額度
+        - Prewarm / 預熱
+        - Removing it / 移除
+        - Something else / 其他
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? / 發生什麼事？原本預期什麼？
+      description: For an install problem, paste what ./install.sh printed. / 安裝問題請貼上 ./install.sh 顯示的文字。
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: QuotaWindow version / 版本
+      description: On the Cards page, or in the VERSION file if it didn't install. / 見卡片設定；未能安裝時見 VERSION 檔。
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: macOS version and chip / macOS 版本與晶片
+      placeholder: macOS 26.2, Apple silicon
+    validations:
+      required: true
+  - type: checkboxes
+    id: tools
+    attributes:
+      label: Tools you use / 使用的工具
+      options:
+        - label: Claude Code
+        - label: Codex CLI
+        - label: Antigravity CLI
