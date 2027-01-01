@@ -15,6 +15,7 @@ final class ClaudeService: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
 
+    static let signInHint = "Run “claude” in Terminal and sign in, then refresh"
     private let queue = DispatchQueue(label: "ClaudeService")
 
     func refresh() {
@@ -27,7 +28,7 @@ final class ClaudeService: ObservableObject {
                 let out = Tools.run(claude, ["-p", "/usage", "--safe-mode", "--no-session-persistence"],
                                     in: Tools.workDir, timeout: 30)
                 parsed = ClaudeUsageText.parse(out.text)
-                problem = out.status == -2 ? "Claude Code did not answer" : "Run `claude` in Terminal and sign in, then refresh"
+                problem = out.status == -2 ? "Claude Code did not answer" : Self.signInHint
             }
             DispatchQueue.main.async {
                 guard let self else { return }

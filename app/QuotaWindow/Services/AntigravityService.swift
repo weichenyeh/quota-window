@@ -64,7 +64,7 @@ final class AntigravityService: ObservableObject {
                     self.usage = parsed
                     self.errorMessage = nil
                 } else {
-                    self.errorMessage = failure ?? "Run `agy` in Terminal and sign in, then refresh"
+                    self.errorMessage = failure ?? "Run “agy” in Terminal and sign in, then refresh"
                 }
             }
         }

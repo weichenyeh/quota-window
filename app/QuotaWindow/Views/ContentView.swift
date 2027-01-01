@@ -436,9 +436,7 @@ struct ContentView: View {
             Spacer()
 
             Button {
-                service.refresh()
-                agy.refresh()
-                autowake.refresh(maxAge: 0)
+                NotificationCenter.default.post(name: .quotaWindowRefresh, object: nil)
             } label: {
                 // A repeating animation keeps running after the value changes back, so show the system spinner instead.
                 if service.isLoading || agy.isLoading {
@@ -470,5 +468,6 @@ private struct ContentHeightKey: PreferenceKey {
 }
 
 extension Notification.Name {
+    static let quotaWindowRefresh = Notification.Name("quotaWindowRefresh")
     static let quotaWindowWillShow = Notification.Name("quotaWindowWillShow")
 }

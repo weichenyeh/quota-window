@@ -2,120 +2,127 @@
 
 English · [繁體中文](README.zh-TW.md)
 
-**See how much of your Claude Code, Codex and Antigravity quota is left, from the Mac menu bar.**
-Every subscription has a five-hour window and a weekly limit. QuotaWindow puts them side by side, so you can
-tell which tool still has room and when the others come back.
+**Your remaining Claude Code, Codex and Antigravity quota, side by side in the Mac menu bar.**
 
-![The menu bar item: a share used for each tool](docs/images/menu-bar.png)
+![The menu bar item shows the share used for each service](docs/images/menu-bar.png)
 
-- **No account to add.** It asks the command line tools you are already signed in to. It never sees a password or token.
-- **Looking is free.** Reading quota sends nothing to a model and doesn't start a five-hour window.
-- **One Mac is enough.** With a second, always-on Mac it can also [start windows on a schedule](docs/two-macs.md).
+| | Feature | What it means |
+|:-:|---|---|
+| ![](docs/icons/gauge.svg) | **One view** | Five-hour and weekly quotas with reset times, for all three services |
+| ![](docs/icons/shield.svg) | **No credentials** | Each service's official tool does the query; there is nothing to sign in to |
+| ![](docs/icons/chart.svg) | **No quota used** | A query sends no message and starts no five-hour window |
+| ![](docs/icons/send.svg) | **Prewarm** (optional) | Starts the window before work, so it resets while you are working |
 
-> Preview release. Tested on Apple silicon with macOS 26. It is built for macOS 13 and later, but older versions and Intel Macs are untested.
+> **Preview release.** Verified on Apple silicon with macOS 26. macOS 13 to 15 and Intel Macs are not verified yet.
 
 ## Install
 
-You need macOS 13 or later and at least one of [Claude Code](https://code.claude.com/docs/en/setup),
-[Codex CLI](https://developers.openai.com/codex/cli/) or Antigravity CLI, signed in.
+**Requirements**: macOS 13 or later, and at least one tool installed and signed in:
+[Claude Code](https://code.claude.com/docs/en/setup), [Codex CLI](https://developers.openai.com/codex/cli/) or Antigravity CLI.
 
 ```bash
-xcode-select --install        # Apple's free build tools; skip if you have them
+xcode-select --install        # Apple's build tools; skip if installed
 git clone https://github.com/weichenyeh/quota-window.git
 cd quota-window
 ./install.sh
 ```
 
-The script builds the app on your Mac, puts it in Applications and opens it. Run `./install.sh --check` first to see
-what it would do without changing anything.
+The installer builds the app on your Mac, puts it in Applications and opens it. `./install.sh --check` previews the changes.
 
-**Just want a look?** This shows sample numbers and needs no account:
+<details>
+<summary>Try it with sample data (no account needed)</summary>
 
 ```bash
 ./app/scripts/build.sh --no-dmg
 open -n app/build/QuotaWindow.app --args --demo
 ```
 
-## What you see
+</details>
 
-Click the menu bar item to open the panel. There is one card for each quota; tools you don't have are left out.
+## Interface
 
-<img src="docs/images/panel.png" width="376" alt="The panel with four cards. Numbers mark the parts explained below.">
+Click the menu bar item to open the panel. Each quota has one card.
 
-1. **Session** is the five-hour window, with the time left until it resets. "Not started" means the next message starts it.
-2. **The dot** is when this window started.
-3. **Week** is the weekly limit, with the day and time it resets.
-4. **The arrow** opens a card. Claude and Antigravity add a seven-day summary of how much each message sends.
-5. **Refresh** reads everything again. It also happens every two minutes.
-6. **Cards** lets you reorder and hide them.
+<img src="docs/images/panel.png" width="376" alt="The panel; numbers match the table below">
 
-Bars are green below 50%, orange from 50% and red from 80%.
+| No. | Item | Shows |
+|:-:|---|---|
+| 1 | Session | The five-hour quota and time to reset; "Not started" means no window is running |
+| 2 | Dot | When this window started |
+| 3 | Week | The weekly quota and its reset time |
+| 4 | Arrow | More detail, including usage over the last seven days |
+| 5 | Refresh | Updates now; otherwise every two minutes |
+| 6 | Cards | Order, visibility and the app version |
 
-<img src="docs/images/cards.png" width="376" alt="The Cards page: drag to reorder, switch to hide">
+- **Colors**: green below 50%, orange from 50%, red from 80%.
+- **Right-click menu**: refresh interval and Launch at Login.
+- **Antigravity**: Gemini and Claude models have separate quotas there, hence two cards. "Antigravity › Claude" is unrelated to a Claude subscription.
 
-Right-click the menu bar item for the refresh interval and **Launch at Login**.
+## Prewarm
 
-**Antigravity has two cards** because Gemini models and Claude models use separate quotas there.
-"Antigravity › Claude" is not your Claude subscription.
+**A window starts with your first message and resets five hours later.** Prewarm sends one short message before work, so the reset falls within your working hours.
+
+![With and without prewarm, for a window that lasts 2.5 hours of work](docs/images/prewarm.en.svg)
+
+The example assumes one window lasts 2.5 hours of work. Prewarm uses a little quota and adds none. It currently needs a Mac that stays on: see [Set up prewarm](docs/two-macs.md).
 
 ## How it works
 
-```mermaid
-flowchart LR
-  subgraph mac["Your Mac"]
-    app["QuotaWindow"]
-    claude["Claude Code"]
-    codex["Codex CLI"]
-    agy["Antigravity CLI"]
-  end
-  subgraph cloud["Providers"]
-    anthropic["Anthropic"]
-    openai["OpenAI"]
-    google["Google"]
-  end
-  app -->|"claude -p /usage"| claude
-  app -->|"account/rateLimits/read"| codex
-  app -->|"agy -p /usage"| agy
-  claude -->|own sign-in| anthropic
-  codex -->|own sign-in| openai
-  agy -->|own sign-in| google
-```
+![QuotaWindow asks the official tools on your Mac; each connects to its provider with your own sign-in](docs/images/how-it-works.en.svg)
 
-QuotaWindow makes no network connection of its own. Each tool uses its own sign-in and answers with percentages and reset times.
+**QuotaWindow receives only the share used and the reset time.** The official tools handle sign-in and connections.
 
-| What | Reads | Writes | Connects to |
+| Program | Reads | Writes | Connects to |
 |---|---|---|---|
-| QuotaWindow | the tools' answers | its settings; `~/.cache/quotawindow/usage.json` with percentages and reset times | nothing |
-| Seven-day summary | Claude Code and Antigravity conversation logs on this Mac | `~/.cache/quotawindow/habits.json` with token counts, project names and the first few words of some conversations | nothing |
-| Claude Code, Codex CLI, Antigravity CLI | their own sign-in and settings | their own files | their own provider |
+| QuotaWindow | Answers from the official tools | App settings, `~/.cache/quotawindow/usage.json` | Nothing |
+| Seven-day summary | Claude Code and Antigravity conversation logs on this Mac | `~/.cache/quotawindow/habits.json`: usage, project names, the opening words of some conversations | Nothing |
+| Official tools | Their own sign-in and settings | Their own files | Their own provider |
 
-It needs no administrator password, Full Disk Access or Accessibility permission, and adds no background job. macOS asks about notifications
-the first time Claude's session passes 75%.
+No administrator password, Full Disk Access, Accessibility permission or background job is needed. macOS asks about notifications the first time Claude's session passes 75%.
+
+### How installed tools are found
+
+At launch and on Refresh, the app looks in this order. A tool found in none of these has no card.
+
+1. A path you set
+2. The version your Terminal would run
+3. The usual install locations, such as `~/.local/bin` and Homebrew
+4. The copy inside the Codex, ChatGPT or Gemini desktop app
+
+To set a path: `defaults write io.github.weichenyeh.QuotaWindow claudePath /full/path/to/claude`, or `codexPath` and `agyPath`.
 
 ## Update and remove
 
 ```bash
-git pull && ./install.sh      # update; the previous app is kept in ~/.quotawindow/backup
+git pull && ./install.sh      # update; the previous version stays in ~/.quotawindow/backup
 ./install.sh uninstall        # remove the app, its settings and its cache
 ```
 
-## If a card has no numbers
+## Troubleshooting
 
-| The card says | Do this |
-|---|---|
-| Run `claude` / `codex login` / `agy` in Terminal | Sign in there, then press Refresh |
-| No current limit data | The tool gave no active window. Use it once, then refresh. Signing in with an API key has no subscription quota |
-| … did not answer | Check the network, then refresh |
-| The card is missing | Run `./install.sh --check` to see which tools it finds |
+When a quota can't be read, the card shows what to do instead of numbers:
 
-Still stuck? [Open an issue](https://github.com/weichenyeh/quota-window/issues) with the version shown on the Cards page.
-Leave out email addresses, tokens and conversation logs.
+<img src="docs/images/signed-out.png" width="376" alt="Signed out, each card names the command to run">
 
-## More
+| Card | Cause | What to do |
+|---|---|---|
+| Run “…” in Terminal | The tool is not signed in | Run that command, sign in, then refresh |
+| No current limit data | No window is running, or the sign-in is an API key | Use the tool once, or sign in with a subscription |
+| … did not answer | The query timed out | Check the network, then refresh |
+| No card | The tool was not found, or the card is hidden | Look on the Cards page; for "Not installed", run `./install.sh --check` |
 
-- [Two Macs: start windows on a schedule](docs/two-macs.md)
-- [Changes](CHANGELOG.md) · [Security](SECURITY.md) · [How a release is made](RELEASING.md)
+For anything else, [open an issue](https://github.com/weichenyeh/quota-window/issues) with the version from the Cards page. Leave out email addresses, credentials and conversation logs.
 
-QuotaWindow began as a fork of Dan Butuc's [Claude Usage Monitor](https://github.com/theDanButuc/Claude-Usage-Monitor) (MIT).
-Provider logos come from [CodexBar](https://github.com/steipete/CodexBar) (MIT, © 2026 Peter Steinberger).
-It is not affiliated with Anthropic, OpenAI or Google. [MIT License](LICENSE).
+## Documents
+
+| | Document | Contents |
+|:-:|---|---|
+| ![](docs/icons/server.svg) | [Set up prewarm](docs/two-macs.md) | Prewarm on a schedule with an always-on Mac |
+| ![](docs/icons/file.svg) | [Changelog](CHANGELOG.md) | What changed in each version |
+| ![](docs/icons/shield.svg) | [Security](SECURITY.md) | Credentials, and how to report a problem |
+| ![](docs/icons/reset.svg) | [Releasing](RELEASING.md) | How a version is tested and published |
+
+## License
+
+[MIT](LICENSE). Based on Dan Butuc's [Claude Usage Monitor](https://github.com/theDanButuc/Claude-Usage-Monitor) (MIT).
+Service logos from [CodexBar](https://github.com/steipete/CodexBar) (MIT, © 2026 Peter Steinberger), icons from [Lucide](https://lucide.dev) (ISC). Not affiliated with Anthropic, OpenAI or Google.

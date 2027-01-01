@@ -1,74 +1,80 @@
-# 兩台 Mac：定時開始計算額度
+# 預熱設定
 
-[English](two-macs.md) · 繁體中文
+[English](two-macs.md) · 繁體中文 · [返回說明](../README.zh-TW.md)
 
-**由保持開機的 Mac 在你開始工作前送出一句話，讓五小時的額度在工作途中重置。**
-假設你 16:00 開始工作：額度若從 12:00 算起，17:00 就會重置；若從 16:00 算起，要等到 21:00。在那之前，筆電可以一直闔著。
+**由常開的 Mac 於指定時間送出訊息，使額度在工作期間重置。** 工作用的 Mac 可保持闔上。
 
-這個做法稱為預熱（prewarm）。它會送出真正的訊息，消耗少量額度，不會增加額度。
+## 架構
 
-## 需要準備
+![工作用的 Mac 經 SSH 設定時間，常開的 Mac 依排程送出訊息](images/two-macs.zh-TW.svg)
 
-- 另一台保持開機、已登入桌面的 Mac，並能以 SSH 金鑰連線。
-- **在那台 Mac 上**安裝並登入 Claude Code、Codex 或 Antigravity 的命令列工具。請在它自己的畫面開啟終端機登入。
-  透過 SSH 登入沒有作用，因為登入資料存放在登入鑰匙圈，SSH 無法開啟。
+| | 電腦 | 職責 | 安裝指令 |
+|:-:|---|---|---|
+| ![](icons/laptop.svg) | **工作用的 Mac** | 顯示額度、設定排程 | `QW_SERVER=<主機名稱> ./install.sh app` |
+| ![](icons/server.svg) | **常開的 Mac** | 執行排程、送出訊息、回報結果 | `./install.sh server` |
 
-QuotaWindow 不會保存這些登入資料。每一次定時訊息都由該工具自己送出。
+Claude 與 Antigravity 的額度由工作用的 Mac 查詢；Codex 的額度由常開的 Mac 查詢，經 SSH 傳回。
 
-```mermaid
-flowchart LR
-  subgraph work["工作用的 Mac"]
-    app["QuotaWindow"]
-    cli["Claude Code、Antigravity"]
-  end
-  subgraph always["保持開機的 Mac"]
-    prewarm["預熱排程"]
-    tools["Claude Code、Codex、Antigravity"]
-  end
-  app -->|讀取額度| cli
-  app -->|經 SSH 修改時間、讀取狀態與 Codex 額度| prewarm
-  prewarm -->|時間到時送出一句話| tools
-```
+## 事前準備
+
+| | 條件 | 說明 |
+|:-:|---|---|
+| ![](icons/moon.svg) | 保持開機並登入桌面 | 排程僅於桌面登入期間執行 |
+| ![](icons/lock.svg) | SSH 金鑰連線 | 工作用的 Mac 可免密碼連線至常開的 Mac |
+| ![](icons/key.svg) | 於常開的 Mac 登入工具 | 須在該電腦的畫面操作。登入資料存於鑰匙圈，經 SSH 登入無效 |
+
+預熱訊息由官方工具送出，QuotaWindow 不保存登入憑證。
 
 ## 安裝
 
-在保持開機的 Mac 上：
+**步驟一：常開的 Mac**
 
 ```bash
 git clone https://github.com/weichenyeh/quota-window.git && cd quota-window
 ./install.sh server
 ```
 
-只會設定找得到的工具，最後以 `prewarm doctor` 列出還缺什麼。Claude 的排程安裝後即為**開啟**，時間是 08:00。
-如果安裝了 Claude Code，可能會要求輸入密碼，用來設定停電後自動開機。
+僅設定已安裝的工具，完成後列出尚缺的條件。請留意：
 
-在工作用的 Mac 上，填入你使用 `ssh` 連線時的名稱：
+- Claude 的每日預熱於安裝後即啟用，預設時間為 08:00。
+- 已安裝 Claude Code 時，可能要求管理員密碼，用於設定停電後自動開機。
+
+**步驟二：工作用的 Mac**
 
 ```bash
+git clone https://github.com/weichenyeh/quota-window.git && cd quota-window
 QW_SERVER=my-mac-mini ./install.sh app
 ```
 
-## 使用
+`my-mac-mini` 請替換為 SSH 連線使用的主機名稱。
 
-<img src="images/schedule.png" width="376" alt="有預熱按鈕的卡片，編號對應下方說明">
+## 操作
 
-1. **時鐘**開啟或關閉每日預熱，並顯示下一次送出的時間。
-2. **Weekdays 與 Weekends** 是平日與週末的時間。輸入後按 Return 儲存，同時會開啟每日預熱。
-3. **Prewarm now** 立刻送出一次。
-4. **On reset**（Antigravity）在每週額度重置後送出一次，讓新的一週立即開始計算。
+<img src="images/schedule.png" width="376" alt="具有預熱控制的卡片，編號對應下表">
 
-開始時間旁的 ▲ 表示由預熱開始，● 表示由其他使用開始。
+| 編號 | 項目 | 功能 |
+|:-:|---|---|
+| 1 | 每日預熱 | 啟用或停用，並顯示下次送出的時間 |
+| 2 | Weekdays、Weekends | 平日與週末的時間；按 Return 儲存並同時啟用 |
+| 3 | Prewarm now | 立即送出一次 |
+| 4 | On reset | 每週額度重置後送出一次，啟動新的一週（僅 Antigravity） |
 
-隱藏卡片不會停止排程。每週額度用完時，重置之前不會送出。在終端機輸入 `prewarm` 也能做同樣的事，目前訊息為中文。
+- **起始時間標記**：▲ 為預熱啟動，● 為其他使用啟動。
+- **隱藏卡片**：不影響排程。
+- **每週額度用盡**：暫停送出，重置後自動恢復。
+- **終端機**：`prewarm` 指令提供相同功能，訊息目前為中文。
 
-## 保持運作
+## 維護
 
-- **重新開機後要登入。** 排程只在有人登入桌面時執行。自動登入能在停電後自行恢復，但必須關閉 FileVault，拿到電腦的人就能讀取磁碟。
-  若保持 FileVault 開啟，每次重新開機後請手動登入。
-- **Claude 大約每 30 天要重新登入。** 到期前三天，卡片會顯示鑰匙與剩餘天數。
-- **請用 `prewarm` 或 App 修改時間。** `server/claude/sync.sh` 與 `toggle.sh on` 會改回每天同一個時間。
+| | 情況 | 處理方式 |
+|:-:|---|---|
+| ![](icons/battery.svg) | 重新開機或停電 | 登入桌面後排程始恢復。啟用自動登入可免人工操作，但須停用 FileVault，磁碟內容將失去加密保護 |
+| ![](icons/signin.svg) | Claude 登入約 30 天到期 | 到期前三天卡片顯示鑰匙圖示；於常開的 Mac 重新登入 |
+| ![](icons/clock.svg) | 修改時間 | 使用 App 或 `prewarm`。`sync.sh` 與 `toggle.sh on` 會還原為每日單一時間 |
 
-## 移除保持開機那一台的設定
+## 移除
+
+於常開的 Mac 執行：
 
 ```bash
 for name in com.autowake.ping com.autowake.caffeinate com.yeh.codex-autowake com.yeh.agy-autowake com.yeh.agy-autowake.watch com.yeh.agy-autowake.watch-at com.yeh.prewarm.check; do
@@ -78,5 +84,4 @@ done
 ./install.sh uninstall
 ```
 
-紀錄與設定仍留在 `~/.claude-autowake`、`~/.codex-autowake` 與 `~/.agy-autowake`，可自行刪除。
-`pmset -g sched` 會列出自動開機的時間，`sudo pmset repeat cancel` 可以取消。
+紀錄與設定保留於 `~/.claude-autowake`、`~/.codex-autowake` 及 `~/.agy-autowake`，可自行刪除。自動開機時間以 `pmset -g sched` 查看，以 `sudo pmset repeat cancel` 取消。

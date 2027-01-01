@@ -1,30 +1,51 @@
 import Foundation
 
-/// Finds the official command line tools. Apps started from Finder don't inherit the shell PATH,
-/// so look in the usual folders first and ask the login shell only for what is left
-/// (Claude Code installed with npm under nvm or fnm, for example).
+/// Finds the official command line tools. Apps started from Finder don't inherit the shell PATH, so the order is:
+/// 1. a path the user set (`defaults write io.github.weichenyeh.QuotaWindow claudePath /path/to/claude`),
+/// 2. the one the login shell would run, so the app and Terminal always use the same copy,
+/// 3. the usual install folders, 4. the copy inside a desktop app.
+/// The order follows CodexBar's BinaryLocator (MIT).
 enum Tools {
+    private static let names = ["claude", "codex", "agy"]
     private static var found: [String: String] = [:]
+    private static var fromShell: [String: String]?
     private static let lock = NSLock()
 
-    /// Slow the first time a tool is missing from the usual folders: call it off the main thread.
+    /// May ask the login shell, which can take a second: call it off the main thread.
     static func find(_ name: String) -> String? {
         lock.lock(); defer { lock.unlock() }
-        if let path = found[name], FileManager.default.isExecutableFile(atPath: path) { return path }
+        if let path = found[name], usable(path) { return path }
+        if let set = UserDefaults.standard.string(forKey: name + "Path") { return usable(set) ? set : nil }
+        if fromShell == nil { fromShell = askShell() }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let usual = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(home)/.claude/local"].map { "\($0)/\(name)" }
-        let path = usual.first { FileManager.default.isExecutableFile(atPath: $0) } ?? askShell(name)
-        found[name] = path
-        return path
+        let inApps = ["codex": ["/Applications/ChatGPT.app/Contents/Resources/codex", "/Applications/Codex.app/Contents/Resources/codex"],
+                      "agy": ["/Applications/Gemini.app/Contents/Helpers/agy"]][name] ?? []
+        found[name] = ([fromShell?[name]].compactMap { $0 } + usual + inApps).first(where: usable)
+        return found[name]
     }
 
-    private static func askShell(_ name: String) -> String? {
-        let out = run("/bin/zsh", ["-lic", "printf '\\n__QW__%s\\n' \"$(command -v \(name))\""], timeout: 8).text
-        guard let line = out.split(separator: "\n").last(where: { $0.hasPrefix("__QW__/") }) else { return nil }
-        let url = URL(fileURLWithPath: String(line.dropFirst(6)))
-        // fnm hands each shell a temporary folder; keep the real one behind it.
-        let path = url.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(name).path
-        return FileManager.default.isExecutableFile(atPath: path) ? path : nil
+    /// Look again on the next `find`: a tool may have been installed or moved since.
+    static func forget() {
+        lock.lock(); defer { lock.unlock() }
+        found = [:]; fromShell = nil
+    }
+
+    private static func usable(_ path: String) -> Bool { FileManager.default.isExecutableFile(atPath: path) }
+
+    private static func askShell() -> [String: String] {
+        let own = ProcessInfo.processInfo.environment["SHELL"] ?? ""
+        let shell = ["/zsh", "/bash"].contains(where: own.hasSuffix) && usable(own) ? own : "/bin/zsh"
+        let script = names.map { "printf '\\n__QW__\($0)=%s\\n' \"$(command -v \($0))\"" }.joined(separator: "; ")
+        var paths: [String: String] = [:]
+        for line in run(shell, ["-lic", script], timeout: 8).text.split(separator: "\n") where line.hasPrefix("__QW__") {
+            let pair = line.dropFirst(6).split(separator: "=", maxSplits: 1).map(String.init)
+            guard pair.count == 2, pair[1].hasPrefix("/") else { continue }   // an alias or function is not a file
+            // fnm hands each shell a temporary folder; keep the real one behind it.
+            let dir = URL(fileURLWithPath: pair[1]).deletingLastPathComponent().resolvingSymlinksInPath()
+            paths[pair[0]] = dir.appendingPathComponent(pair[0]).path
+        }
+        return paths
     }
 
     /// Runs a tool and returns what it printed. `status` is -1 when it could not start and -2 on timeout.

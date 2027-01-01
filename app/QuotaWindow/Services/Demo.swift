@@ -1,12 +1,19 @@
 import Foundation
 
 /// `--demo` fills every card with sample numbers: no tool is run, nothing is read, sent or saved.
-/// `--demo-schedule` also shows the prewarm controls. The screenshots in the README are made this way.
+/// `--demo-schedule` also shows the prewarm controls; `--demo-signed-out` shows what a card says when it can't read a quota. The screenshots in the README are made this way.
 enum Demo {
     static let schedule = CommandLine.arguments.contains("--demo-schedule")
-    static let on = schedule || CommandLine.arguments.contains("--demo")
+    static let signedOut = CommandLine.arguments.contains("--demo-signed-out")
+    static let on = schedule || signedOut || CommandLine.arguments.contains("--demo")
 
     static func fill() {
+        if signedOut {
+            ClaudeService.shared.errorMessage = ClaudeService.signInHint
+            AutowakeService.shared.codexUnavailable = true
+            CardLayout.shared.missing = ["ag-gemini", "ag-claude"]
+            return
+        }
         let now = Date()
         func after(_ hours: Double) -> Date { now.addingTimeInterval(hours * 3600) }
         ClaudeService.shared.usageData = UsageData(session: 0.36, sessionReset: after(1.7), week: 0.22, weekReset: after(76),

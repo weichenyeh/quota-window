@@ -1,75 +1,80 @@
-# Two Macs: start windows on a schedule
+# Set up prewarm
 
-English · [繁體中文](two-macs.zh-TW.md)
+English · [繁體中文](two-macs.zh-TW.md) · [Back to the README](../README.md)
 
-**An always-on Mac sends one short message before you start work, so the five-hour window resets while you are working.**
-Start at 16:00 with a window that began at 12:00, and it resets at 17:00 instead of 21:00. Your laptop can stay closed until then.
+**An always-on Mac sends a message at a set time, so your quota resets while you are working.** The Mac you work on can stay closed.
 
-This is called *prewarm*. It sends a real request and uses a little quota; it does not add any.
+## Architecture
 
-## What you need
+![The work Mac sets times over SSH; the always-on Mac sends the messages](images/two-macs.en.svg)
 
-- A second Mac that stays awake and logged in to its desktop, reachable over SSH with a key.
-- Claude Code, Codex CLI or Antigravity CLI installed **and signed in on that Mac**, in a Terminal window on its own screen.
-  Signing in over SSH does not work: the sign-in is kept in the login Keychain, which SSH can't open.
+| | Mac | Role | Install command |
+|:-:|---|---|---|
+| ![](icons/laptop.svg) | **Work Mac** | Shows quota, sets the schedule | `QW_SERVER=<host name> ./install.sh app` |
+| ![](icons/server.svg) | **Always-on Mac** | Runs the schedule, sends messages, reports results | `./install.sh server` |
 
-QuotaWindow never holds those sign-ins. Each scheduled message is sent by the tool itself.
+The work Mac reads Claude and Antigravity quota itself. Codex quota is read on the always-on Mac and returned over SSH.
 
-```mermaid
-flowchart LR
-  subgraph work["The Mac you work on"]
-    app["QuotaWindow"]
-    cli["Claude Code, Antigravity CLI"]
-  end
-  subgraph always["The always-on Mac"]
-    prewarm["prewarm schedule"]
-    tools["Claude Code, Codex CLI, Antigravity CLI"]
-  end
-  app -->|read quota| cli
-  app -->|"SSH: change times, read status and Codex quota"| prewarm
-  prewarm -->|one short message at the set time| tools
-```
+## Before you start
+
+| | Requirement | Why |
+|:-:|---|---|
+| ![](icons/moon.svg) | Always on, logged in to its desktop | Schedules run only in a desktop login session |
+| ![](icons/lock.svg) | SSH with a key | The work Mac connects without a password |
+| ![](icons/key.svg) | Tools signed in on the always-on Mac | Do it on that Mac's own screen: sign-ins are kept in the Keychain, which SSH can't open |
+
+The official tools send the messages. QuotaWindow holds no credentials.
 
 ## Install
 
-On the always-on Mac:
+**Step 1: the always-on Mac**
 
 ```bash
 git clone https://github.com/weichenyeh/quota-window.git && cd quota-window
 ./install.sh server
 ```
 
-It sets up only the tools it finds and ends with `prewarm doctor`, a list of what is still missing. Claude's schedule starts
-**on**, at 08:00. If Claude Code is installed, it may ask for your password to turn the Mac on after a power cut.
+It sets up only the tools it finds, then lists what is still missing. Note that:
 
-On the Mac you work on, with the name you use for `ssh`:
+- Claude's daily prewarm is on after installation, at 08:00.
+- With Claude Code installed, it may ask for an administrator password to turn the Mac on after a power cut.
+
+**Step 2: the work Mac**
 
 ```bash
+git clone https://github.com/weichenyeh/quota-window.git && cd quota-window
 QW_SERVER=my-mac-mini ./install.sh app
 ```
 
+Replace `my-mac-mini` with the host name you use for SSH.
+
 ## Use
 
-<img src="images/schedule.png" width="376" alt="Cards with prewarm controls. Numbers mark the parts explained below.">
+<img src="images/schedule.png" width="376" alt="Cards with prewarm controls; numbers match the table below">
 
-1. **The clock** turns the daily message on or off and shows when the next one goes out.
-2. **Weekdays and Weekends**: type a time and press Return. Saving a time also turns the daily message on.
-3. **Prewarm now** sends one message at once.
-4. **On reset** (Antigravity) sends one message after the weekly reset, so the new week starts right away.
+| No. | Item | What it does |
+|:-:|---|---|
+| 1 | Daily prewarm | Turns it on or off and shows the next time |
+| 2 | Weekdays, Weekends | Press Return to save a time; saving also turns prewarm on |
+| 3 | Prewarm now | Sends one message at once |
+| 4 | On reset | Sends one message after the weekly reset to start the new week (Antigravity only) |
 
-▲ beside a start time means prewarm started that window; ● means something else did.
+- **Start marks**: ▲ started by prewarm, ● started by other use.
+- **Hidden cards** keep their schedule.
+- **Weekly quota used up**: sending pauses and resumes after the reset.
+- **Terminal**: `prewarm` does the same. Its messages are in Chinese for now.
 
-Hiding a card does not stop its schedule. When the weekly quota is used up, nothing is sent until it resets.
-The `prewarm` command does the same from a terminal; its messages are in Chinese for now.
+## Maintenance
 
-## Keep it running
+| | When | What to do |
+|:-:|---|---|
+| ![](icons/battery.svg) | After a restart or power cut | Log in to the desktop to resume. Automatic login does it for you, but needs FileVault off, which leaves the disk unencrypted |
+| ![](icons/signin.svg) | Claude's sign-in ends after about 30 days | The card shows a key from three days before; sign in again on the always-on Mac |
+| ![](icons/clock.svg) | Changing times | Use the app or `prewarm`. `sync.sh` and `toggle.sh on` restore a single daily time |
 
-- **Log in after a restart.** Schedules run only while someone is logged in to the desktop. Automatic login does this for you after
-  a power cut, but needs FileVault off, so anyone with the Mac can read its disk. With FileVault on, log in by hand after each restart.
-- **Sign in to Claude again about every 30 days.** The card shows a key and the days left from three days before.
-- **Use `prewarm` or the app to change times.** `server/claude/sync.sh` and `toggle.sh on` put back a single daily time.
+## Remove
 
-## Remove the server
+On the always-on Mac:
 
 ```bash
 for name in com.autowake.ping com.autowake.caffeinate com.yeh.codex-autowake com.yeh.agy-autowake com.yeh.agy-autowake.watch com.yeh.agy-autowake.watch-at com.yeh.prewarm.check; do
@@ -79,5 +84,4 @@ done
 ./install.sh uninstall
 ```
 
-Logs and settings stay in `~/.claude-autowake`, `~/.codex-autowake` and `~/.agy-autowake` until you delete them.
-`pmset -g sched` shows the power-on time; `sudo pmset repeat cancel` removes it.
+Logs and settings stay in `~/.claude-autowake`, `~/.codex-autowake` and `~/.agy-autowake` until you delete them. `pmset -g sched` shows the power-on time and `sudo pmset repeat cancel` removes it.

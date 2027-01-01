@@ -4,7 +4,7 @@
 
 1. **Write it down.** Set the number in `VERSION`, and date its section in `CHANGELOG.md`. Run `./docs/screenshots.sh` if the panel changed.
 2. **Use it first.** Install it on both of the maintainer's Macs and use it for a day.
-3. **Try it as a stranger.** In a fresh macOS virtual machine, follow the README word for word from the browser: install, read a quota, update, remove. Nothing may be left behind.
+3. **Try it as a stranger**, in a clean virtual machine: see below.
 4. **Tag it.** `git tag v0.9.0 && git push origin v0.9.0`. GitHub tests that commit again, checks that the tag matches `VERSION`, and publishes the changelog section.
 5. **Check the page.** Open the release signed out of GitHub and install from it once.
 
@@ -19,6 +19,37 @@ Before the first release on a computer, run `gh repo set-default weichenyeh/quot
 | `python3 -m unittest discover -s tests` | changed output from the tools, schedules, status rules |
 | `tests/test_claude_usage.sh`, `test_cards.sh`, `test_time_field.sh` | reading Claude's usage text, card order, typing a time |
 | `tests/test_install.sh` | installing, updating and removing in an empty home folder, with no tool or only one |
+
+## The clean Mac
+
+A Mac in daily use hides problems: a tool, a setting or a permission is already there. A virtual machine starts from nothing and can be thrown away.
+[Tart](https://tart.run) runs macOS on Apple silicon; Apple allows two macOS virtual machines at a time on one Mac.
+
+```bash
+brew install openai/tools/tart
+tart clone ghcr.io/cirruslabs/macos-tahoe-vanilla:latest clean    # about 24 GB, once
+tart clone clean try && tart run try                              # a fresh copy for every test
+tart delete try                                                   # afterwards
+```
+
+Use the *vanilla* image: the others come with Homebrew and developer tools. In `try`, follow the README from a browser and check:
+
+| Situation | Expected |
+|---|---|
+| No command line tools | The installer stops, names the missing tool and changes nothing |
+| One tool, signed out | One card, with the command to run |
+| One tool, signed in | One card with numbers, and no window opening by itself |
+| Update, then remove | The card order is kept; after removal only the official tool is left |
+
+Sign in inside the virtual machine with your own account, and sign out before you delete it. Each row starts from a new copy.
+
+Three layers, each catching what the one before can't:
+
+| Where | When | What it proves |
+|---|---|---|
+| An empty home folder (`tests/test_install.sh`) | Every change | The installer changes only what it says |
+| GitHub's macOS machine | Every push | It builds and passes away from the maintainer's Mac. Not clean: Homebrew, Node.js and Xcode are installed |
+| A virtual machine | Every release | A person can follow the README from the start |
 
 ## Later: a download that just opens
 

@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusItem()
         setupPopover()
         observeService()
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshNow), name: .quotaWindowRefresh, object: nil)
         startApp()
         runSnapshotIfRequested()
     }
@@ -210,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func refreshNow() {
+        Tools.forget()
         detectTools()
         autowake.refresh(maxAge: 0)
         service.refresh()

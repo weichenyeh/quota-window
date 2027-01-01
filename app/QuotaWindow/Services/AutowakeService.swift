@@ -126,7 +126,7 @@ final class AutowakeService: ObservableObject {
     @Published var lastError: String?
 
     /// Which Mac runs prewarm: "local", or the SSH host set by `QW_SERVER=… ./install.sh app`.
-    var host: String { UserDefaults.standard.string(forKey: "serverHost") ?? "local" }
+    var host: String { Demo.on ? "local" : UserDefaults.standard.string(forKey: "serverHost") ?? "local" }
     var isLocal: Bool { host == "local" }
     /// False on a Mac that only looks at quota; the cards then leave out every schedule control.
     var canSchedule: Bool {
@@ -134,7 +134,7 @@ final class AutowakeService: ObservableObject {
         return !isLocal || FileManager.default.fileExists(atPath: NSHomeDirectory() + "/.quotawindow/prewarm.py")
     }
     var codexProblem: String {
-        isLocal ? "Run `codex login` in Terminal, then refresh" : "\(host) unavailable · Refresh to retry"
+        isLocal ? "Run “codex login” in Terminal, then refresh" : "\(host) unavailable · Refresh to retry"
     }
     private let prewarm = "~/.local/bin/prewarm"
     private let queue = DispatchQueue(label: "AutowakeService")

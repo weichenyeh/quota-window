@@ -23,14 +23,18 @@ APP="$APPS/QuotaWindow.app"
 say()  { printf '%s\n' "$*"; }
 fail() { printf 'Stopped: %s\nNothing was changed.\n' "$*" >&2; exit 1; }
 
-find_tool() {  # the same folders the app looks in, then the login shell
-  local d p
-  for d in "$BIN" ${QW_TOOL_DIRS-/opt/homebrew/bin /usr/local/bin} "$HOME/.claude/local"; do
+find_tool() {  # the same order as the app (app/QuotaWindow/Services/Tools.swift)
+  local d p=""
+  p="$(defaults read "$DOMAIN" "$1Path" 2>/dev/null || true)"
+  if [ -n "$p" ]; then [ -x "$p" ] && printf '%s' "$p"; return; fi
+  if [ -z "${QW_TOOL_DIRS+set}" ]; then   # tests name the folders and skip the shell
+    p="$(/bin/zsh -lic "printf '\n__QW__%s\n' \"\$(command -v $1)\"" 2>/dev/null </dev/null | sed -n 's/^__QW__\(\/.*\)/\1/p' | tail -1)"
+    if [ -n "$p" ] && [ -x "$p" ]; then printf '%s' "$p"; return 0; fi
+  fi
+  for d in "$BIN" ${QW_TOOL_DIRS-/opt/homebrew/bin /usr/local/bin /Applications/ChatGPT.app/Contents/Resources /Applications/Codex.app/Contents/Resources /Applications/Gemini.app/Contents/Helpers} "$HOME/.claude/local"; do
     if [ -x "$d/$1" ]; then printf '%s' "$d/$1"; return 0; fi
   done
-  [ -z "${QW_TOOL_DIRS+set}" ] || return 1   # tests: only the folders named
-  p="$(/bin/zsh -lic "printf '\n__QW__%s\n' \"\$(command -v $1)\"" 2>/dev/null </dev/null | sed -n 's/^__QW__\(\/.*\)/\1/p' | tail -1)"
-  [ -n "$p" ] && printf '%s' "$p"
+  return 1
 }
 
 case "$ROLE" in
@@ -72,7 +76,7 @@ fi
 if [ "$ROLE" = app ] && { [ -z "$SERVER" ] || [ "$SERVER" = local ]; }; then
   fail "name the always-on Mac: QW_SERVER=<ssh host> ./install.sh app"
 fi
-if [ "$ROLE" = mac ] && [ -n "$CONFIGURED" ] && [ "$CONFIGURED" != local ]; then
+if { [ "$ROLE" = mac ] || [ "$ROLE" = --check ]; } && [ -n "$CONFIGURED" ] && [ "$CONFIGURED" != local ]; then
   fail "this Mac uses prewarm on $CONFIGURED. Update it with: ./install.sh app
 To use this Mac alone instead, first run: defaults delete $DOMAIN serverHost"
 fi

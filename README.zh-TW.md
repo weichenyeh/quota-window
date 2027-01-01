@@ -2,115 +2,127 @@
 
 [English](README.md) · 繁體中文
 
-**在 Mac 的選單列，查看 Claude Code、Codex 與 Antigravity 各剩多少額度。**
-每一種訂閱都有五小時與每週兩種上限。QuotaWindow 把它們並排顯示，讓你知道現在該用哪一個，其他的何時恢復。
+**於 Mac 選單列並列顯示 Claude Code、Codex 與 Antigravity 的剩餘額度。**
 
-![選單列上各工具已使用的比例](docs/images/menu-bar.png)
+![選單列顯示各服務的已用比例](docs/images/menu-bar.png)
 
-- **不必另外登入。** 它詢問你已經登入的命令列工具，不會接觸密碼或登入憑證。
-- **查看不消耗額度。** 讀取時不會送出訊息給模型，也不會讓五小時開始計算。
-- **一台 Mac 就能使用。** 如果另有一台保持開機的 Mac，還可以[定時開始計算額度](docs/two-macs.zh-TW.md)。
+| | 特點 | 說明 |
+|:-:|---|---|
+| ![](docs/icons/gauge.svg) | **集中檢視** | 三項服務的五小時與每週額度、重置時間，一次呈現 |
+| ![](docs/icons/shield.svg) | **不保存憑證** | 由各服務的官方工具查詢，不要求另行登入 |
+| ![](docs/icons/chart.svg) | **不消耗額度** | 查詢不送出訊息，亦不啟動五小時計時 |
+| ![](docs/icons/send.svg) | **預熱**（選用） | 於工作前啟動計時，使額度在工作期間重置 |
 
-> 目前是預覽版。已在 Apple 晶片與 macOS 26 測試。程式以 macOS 13 以上為目標，較舊的系統與 Intel 機型尚未測試。
+> **預覽版本。** 已於 Apple 晶片、macOS 26 驗證；macOS 13 至 15 及 Intel 機型尚未驗證。
 
 ## 安裝
 
-需要 macOS 13 以上，並至少安裝且登入下列一種工具：[Claude Code](https://code.claude.com/docs/en/setup)、
-[Codex 命令列工具](https://developers.openai.com/codex/cli/)或 Antigravity 命令列工具。
+**系統需求**：macOS 13 以上，並已安裝及登入至少一項工具：
+[Claude Code](https://code.claude.com/docs/en/setup)、[Codex CLI](https://developers.openai.com/codex/cli/) 或 Antigravity CLI。
 
 ```bash
-xcode-select --install        # Apple 免費的編譯工具，已安裝可略過
+xcode-select --install        # Apple 編譯工具，已安裝者略過
 git clone https://github.com/weichenyeh/quota-window.git
 cd quota-window
 ./install.sh
 ```
 
-程式會在你的 Mac 上編譯，放進「應用程式」並開啟。想先知道它會做什麼，可以執行 `./install.sh --check`，這個指令不會改動任何東西。
+安裝程式於本機完成編譯，存入「應用程式」後啟動。執行 `./install.sh --check` 可預覽將進行的變更。
 
-**只想先看看？** 下面的指令顯示範例數字，不需要帳號：
+<details>
+<summary>以範例資料試用（無須帳號）</summary>
 
 ```bash
 ./app/scripts/build.sh --no-dmg
 open -n app/build/QuotaWindow.app --args --demo
 ```
 
-## 畫面說明
+</details>
 
-點選選單列的圖示就會開啟面板。每一份額度有一張卡片，沒有安裝的工具不會出現。介面文字為英文。
+## 介面
 
-<img src="docs/images/panel.png" width="376" alt="面板上有四張卡片，編號對應下方說明">
+點選選單列圖示開啟面板，每份額度對應一張卡片。介面文字為英文。
 
-1. **Session** 是五小時的額度，旁邊寫著多久後重置。Not started 表示還沒開始計算，下一次使用才開始。
-2. **圓點**旁的時間，是這五小時開始計算的時刻。
-3. **Week** 是每週的額度，旁邊寫著重置的日子與時間。
-4. **箭頭**可以展開卡片。Claude 與 Antigravity 會多顯示最近七天每次送出的份量。
-5. **重新整理**會再讀取一次。平時每兩分鐘自動更新。
-6. **卡片設定**可以調整順序與隱藏卡片。
+<img src="docs/images/panel.png" width="376" alt="面板，編號對應下表">
 
-橫條未滿 50% 為綠色，50% 起為橘色，80% 起為紅色。
+| 編號 | 項目 | 內容 |
+|:-:|---|---|
+| 1 | Session | 五小時額度與距離重置的時間；Not started 表示尚未啟動計時 |
+| 2 | 圓點 | 本次計時的起始時間 |
+| 3 | Week | 每週額度與重置時間 |
+| 4 | 箭頭 | 展開詳細資訊，包含最近七天的用量統計 |
+| 5 | 重新整理 | 立即更新；平時每兩分鐘自動更新 |
+| 6 | 卡片設定 | 調整順序、隱藏卡片、查看版本 |
 
-<img src="docs/images/cards.png" width="376" alt="卡片設定：拖曳調整順序，以開關隱藏">
+- **顏色**：綠色為未滿 50%，橘色為 50% 以上，紅色為 80% 以上。
+- **右鍵選單**：更新頻率，以及登入時自動啟動（Launch at Login）。
+- **Antigravity**：Gemini 與 Claude 模型分別計算額度，故列為兩張卡片；「Antigravity › Claude」與 Claude 訂閱無關。
 
-在選單列圖示上按右鍵，可以調整更新間隔，或以 **Launch at Login** 設定登入時自動開啟。
+## 預熱
 
-**Antigravity 有兩張卡片**，因為其中的 Gemini 模型與 Claude 模型分開計算額度。「Antigravity › Claude」不是你的 Claude 訂閱。
+**額度自第一則訊息起算，五小時後重置。** 預熱於工作前送出一則簡短訊息，提前啟動計時，使重置時間落在工作期間。
+
+![未預熱與預熱的比較：以一輪額度可使用 2.5 小時為例](docs/images/prewarm.zh-TW.svg)
+
+上圖假設一輪額度可使用 2.5 小時。預熱會消耗少量額度，不會增加總額度。此功能目前需要一台保持開機的 Mac，設定方式見[預熱設定](docs/two-macs.zh-TW.md)。
 
 ## 運作方式
 
-```mermaid
-flowchart LR
-  subgraph mac["你的 Mac"]
-    app["QuotaWindow"]
-    claude["Claude Code"]
-    codex["Codex 命令列工具"]
-    agy["Antigravity 命令列工具"]
-  end
-  subgraph cloud["服務商"]
-    anthropic["Anthropic"]
-    openai["OpenAI"]
-    google["Google"]
-  end
-  app -->|查詢額度| claude
-  app -->|查詢額度| codex
-  app -->|查詢額度| agy
-  claude -->|使用自己的登入| anthropic
-  codex -->|使用自己的登入| openai
-  agy -->|使用自己的登入| google
-```
+![QuotaWindow 向本機的官方工具查詢，各工具以使用者的登入連線至服務商](docs/images/how-it-works.zh-TW.svg)
 
-QuotaWindow 本身不連線到網路。各工具使用自己的登入查詢，只回覆已使用的比例與重置時間。
+**QuotaWindow 僅接收已用比例與重置時間。** 登入與連線均由官方工具處理。
 
-| 程式 | 讀取 | 寫入 | 連線對象 |
+| 程式 | 讀取 | 寫入 | 連線 |
 |---|---|---|---|
-| QuotaWindow | 各工具的回覆 | 自己的設定，以及 `~/.cache/quotawindow/usage.json`，內容為比例與重置時間 | 無 |
-| 最近七天的統計 | 這台 Mac 上 Claude Code 與 Antigravity 的對話紀錄 | `~/.cache/quotawindow/habits.json`，內容為用量、專案名稱與部分對話開頭的幾個字 | 無 |
-| Claude Code、Codex、Antigravity | 各自的登入與設定 | 各自的檔案 | 各自的服務商 |
+| QuotaWindow | 官方工具的查詢結果 | 應用程式設定、`~/.cache/quotawindow/usage.json` | 無 |
+| 七天統計 | 本機的 Claude Code 與 Antigravity 對話紀錄 | `~/.cache/quotawindow/habits.json`：用量、專案名稱、部分對話的開頭文字 | 無 |
+| 官方工具 | 各自的登入與設定 | 各自的檔案 | 所屬服務商 |
 
-不需要管理員密碼、完整磁碟取用權限或輔助使用權限，也不會加入背景工作。Claude 的五小時額度第一次超過 75% 時，macOS 會詢問是否允許通知。
+無須管理員密碼、完整磁碟取用權限或輔助使用權限，亦不建立背景工作。Claude 五小時額度首次超過 75% 時，macOS 將詢問是否允許通知。
+
+### 如何判斷已安裝的工具
+
+啟動及按下重新整理時，依下列順序尋找；均未找到者，不顯示卡片。
+
+1. 使用者指定的路徑
+2. 終端機實際執行的版本
+3. 常用安裝位置，例如 `~/.local/bin` 與 Homebrew
+4. Codex、ChatGPT 或 Gemini 桌面應用程式內附的版本
+
+指定路徑：`defaults write io.github.weichenyeh.QuotaWindow claudePath /完整/路徑/claude`，Codex 與 Antigravity 分別使用 `codexPath` 與 `agyPath`。
 
 ## 更新與移除
 
 ```bash
-git pull && ./install.sh      # 更新；前一版保留在 ~/.quotawindow/backup
-./install.sh uninstall        # 移除程式、設定與暫存資料
+git pull && ./install.sh      # 更新，前一版保留於 ~/.quotawindow/backup
+./install.sh uninstall        # 移除應用程式、設定與暫存資料
 ```
 
-## 卡片沒有數字時
+## 疑難排解
 
-| 卡片顯示 | 處理方式 |
-|---|---|
-| 提到在 Terminal 執行 `claude`、`codex login` 或 `agy` | 在終端機登入該工具，再按重新整理 |
-| No current limit data | 工具沒有回報進行中的額度。使用一次後再重新整理；以 API 金鑰登入沒有訂閱額度 |
-| did not answer | 檢查網路，再按重新整理 |
-| 缺少某張卡片 | 執行 `./install.sh --check`，查看找到了哪些工具 |
+無法取得額度時，卡片會以處理方式取代數字：
 
-仍然無法解決時，請[回報問題](https://github.com/weichenyeh/quota-window/issues)，並附上卡片設定頁下方的版本。請勿附上電子郵件、登入憑證或對話紀錄。
+<img src="docs/images/signed-out.png" width="376" alt="尚未登入時，卡片顯示應執行的指令">
 
-## 其他文件
+| 卡片訊息 | 原因 | 處理方式 |
+|---|---|---|
+| Run “…” in Terminal | 該工具尚未登入 | 於終端機執行所示指令並登入，再重新整理 |
+| No current limit data | 尚無進行中的額度，或以 API 金鑰登入 | 使用該工具一次，或改以訂閱帳號登入 |
+| … did not answer | 查詢逾時 | 檢查網路連線，再重新整理 |
+| 未顯示卡片 | 找不到該工具，或卡片已隱藏 | 於卡片設定確認；標示 Not installed 者，執行 `./install.sh --check` |
 
-- [兩台 Mac：定時開始計算額度](docs/two-macs.zh-TW.md)
-- [更新紀錄](CHANGELOG.md)、[安全說明](SECURITY.md)、[發行步驟](RELEASING.md)（英文）
+其他問題請於 [Issues](https://github.com/weichenyeh/quota-window/issues) 回報，並附上卡片設定所示的版本。請勿附上電子郵件、登入憑證或對話紀錄。
 
-QuotaWindow 由 Dan Butuc 的 [Claude Usage Monitor](https://github.com/theDanButuc/Claude-Usage-Monitor)（MIT）修改而來。
-各服務的標誌取自 [CodexBar](https://github.com/steipete/CodexBar)（MIT，© 2026 Peter Steinberger）。
-本專案與 Anthropic、OpenAI、Google 沒有關聯。採用 [MIT 授權](LICENSE)。
+## 相關文件
+
+| | 文件 | 內容 |
+|:-:|---|---|
+| ![](docs/icons/server.svg) | [預熱設定](docs/two-macs.zh-TW.md) | 以常開的 Mac 定時預熱 |
+| ![](docs/icons/file.svg) | [更新紀錄](CHANGELOG.md) | 各版本的變更（英文） |
+| ![](docs/icons/shield.svg) | [安全說明](SECURITY.md) | 憑證處理與問題通報（英文） |
+| ![](docs/icons/reset.svg) | [發行流程](RELEASING.md) | 測試與發行步驟（英文） |
+
+## 授權
+
+採用 [MIT 授權](LICENSE)。本專案源自 Dan Butuc 的 [Claude Usage Monitor](https://github.com/theDanButuc/Claude-Usage-Monitor)（MIT）；
+服務標誌取自 [CodexBar](https://github.com/steipete/CodexBar)（MIT，© 2026 Peter Steinberger），圖示取自 [Lucide](https://lucide.dev)（ISC）。與 Anthropic、OpenAI 及 Google 無關。

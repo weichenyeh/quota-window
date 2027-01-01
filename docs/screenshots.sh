@@ -8,6 +8,7 @@ APP=app/build/QuotaWindow.app/Contents/MacOS/QuotaWindow
 "$APP" --demo --dark --snapshot "$D/panel.png" &
 "$APP" --demo --dark --show-cards --snapshot "$D/cards.png" &
 "$APP" --demo-schedule --dark --expand claude --snapshot "$D/schedule.png" &
+"$APP" --demo-signed-out --dark --snapshot "$D/signed-out.png" &
 wait
 cat > "$D/main.swift" <<'S'
 import AppKit
@@ -32,6 +33,7 @@ let d = CommandLine.arguments[1], out = "docs/images/"
 draw(d + "/panel.png", out + "panel.png", [(1, 196, 109), (2, 240, 109), (3, 184, 140), (4, 118, 82), (5, 329, 541), (6, 355, 541)])
 draw(d + "/schedule.png", out + "schedule.png", [(1, 258, 81), (2, 168, 193), (3, 230, 193), (4, 318, 462)])
 draw(d + "/cards.png", out + "cards.png", [])
+draw(d + "/signed-out.png", out + "signed-out.png", [])
 draw(d + "/panel.menubar-dark.png", out + "menu-bar.png", [])
 S
 swiftc -o "$D/t" "$D/main.swift" && "$D/t" "$D"
