@@ -3,6 +3,7 @@
 # Needs Tart and the base image (RELEASING.md, "The clean Mac"). Takes about an hour, mostly Apple's Command Line Tools.
 #   ./tests/clean-mac.sh [folder for the log and pictures]
 # Signing in is left to a person: this covers everything up to that point.
+{   # bash reads a script as it runs; the braces make it read all of it first, so editing this file is safe meanwhile
 set -uo pipefail
 cd "$(dirname "$0")/.."
 OUT="${1:-$HOME/.cache/quotawindow-clean-mac}"; mkdir -p "$OUT"; VM=qw-try; D=$(mktemp -d)
@@ -83,4 +84,5 @@ check "leaves the official tools" '[ -x ~/.local/bin/codex ] && [ -x ~/.local/bi
 STEPS
 scp "${S[@]}" admin@"$IP":'*.png' "$OUT/" 2>/dev/null
 grep -q '^ALL PASSED' "$OUT/result.txt" && OK=1
-[ "${OK:-}" = 1 ]
+[ "${OK:-}" = 1 ]; exit
+}
