@@ -6,8 +6,7 @@ struct ContentView: View {
     /// `--expand claude,ag-gemini` with `--snapshot`: cards to render expanded.
     static var initiallyExpanded: Set<String> = []
 
-    @EnvironmentObject var service: ClaudeAPIService
-    @EnvironmentObject var updater: UpdateService
+    @EnvironmentObject var service: ClaudeService
     @EnvironmentObject var agy: AntigravityService
     @EnvironmentObject var autowake: AutowakeService
     @EnvironmentObject var agySessions: AgySessionService
@@ -32,9 +31,6 @@ struct ContentView: View {
 
             VStack(spacing: 0) {
                 header
-                if updater.updateState != .none {
-                    updateBanner
-                }
                 Divider().opacity(0.4)
                 if showCards { CardSettings() } else { scrollableContent }
                 Divider().opacity(0.4)
@@ -66,16 +62,6 @@ struct ContentView: View {
 
             Spacer()
 
-            if let plan = service.usageData?.planType,
-               !plan.isEmpty, plan.lowercased() != "unknown" {
-                Text(plan.uppercased())
-                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.07))
-                    .clipShape(Capsule())
-            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -92,11 +78,7 @@ struct ContentView: View {
 
     private var scrollableContent: some View {
         Group {
-            if service.isLoading && service.usageData == nil && agy.usage == nil {
-                loadingView
-            } else if let msg = service.errorMessage, service.usageData == nil && agy.usage == nil {
-                errorView(msg)
-            } else {
+            Group {
                 if Self.renderWithoutScroll {
                     poolsBody
                 } else {
@@ -126,7 +108,8 @@ struct ContentView: View {
 
                 ForEach(layout.visible, id: \.self) { card($0) }
                 if layout.visible.isEmpty {
-                    Text("All cards are hidden").font(.system(size: 11)).foregroundStyle(.secondary).padding(.vertical, 20)
+                    Text(layout.order.allSatisfy(layout.missing.contains)
+                         ? "Install Claude Code, Codex or Antigravity CLI, sign in, then refresh." : "All cards are hidden").font(.system(size: 11)).foregroundStyle(.secondary).padding(.vertical, 20)
                 }
             }
             .padding(14)
@@ -139,8 +122,7 @@ struct ContentView: View {
             PoolCard(
                 pool: claudePool,
                 isExpanded: expanded.contains("claude"),
-                onToggleExpand: { toggleExpanded("claude") },
-                onRetryLogin: { service.refresh() }
+                onToggleExpand: { toggleExpanded("claude") }
             ) {
                 claudeExpandedDetails
             }
@@ -157,8 +139,7 @@ struct ContentView: View {
                     showWeeklySwitch: true
                 ),
                 isExpanded: expanded.contains("ag-gemini"),
-                onToggleExpand: { toggleExpanded("ag-gemini") },
-                onRetryLogin: { agy.refresh() }
+                onToggleExpand: { toggleExpanded("ag-gemini") }
             ) {
                 agExpandedDetails(
                     groupKey: "Gemini",
@@ -176,8 +157,7 @@ struct ContentView: View {
                     showWeeklySwitch: true
                 ),
                 isExpanded: expanded.contains("ag-claude"),
-                onToggleExpand: { toggleExpanded("ag-claude") },
-                onRetryLogin: { agy.refresh() }
+                onToggleExpand: { toggleExpanded("ag-claude") }
             ) {
                 agExpandedDetails(
                     groupKey: "Claude",
@@ -197,9 +177,9 @@ struct ContentView: View {
     /// The pools that still have room, for a card whose week is used up.
     private func stillAvailable(excluding id: String) -> [PoolRoom] {
         var rooms: [PoolRoom] = []
-        if id != "claude", let d = service.usageData, d.weeklyPercentage < 1 {
+        if id != "claude", let d = service.usageData, (d.week ?? 0) < 1 {
             rooms.append(PoolRoom(icon: "claude", name: "",
-                                  left: Int(((1 - max(d.sessionPercentage, d.weeklyPercentage)) * 100).rounded())))
+                                  left: Int(((1 - max(d.session ?? 0, d.week ?? 0)) * 100).rounded())))
         }
         for (pid, raw, name) in [("ag-gemini", "Gemini Models", "Gemini"), ("ag-claude", "Claude and GPT models", "Claude")] where pid != id {
             if let g = agy.usage?.group(named: raw), !g.weekUsedUp {
@@ -213,8 +193,8 @@ struct ContentView: View {
     /// "▲ 12:00" when the window was opened by prewarm, "● 12:00" when opened by hand.
     private func openerMark(byPrewarm: Bool, start: Date) -> (mark: String, help: String) {
         let t = PoolFormatting.hhmm(start)
-        return byPrewarm ? ("▲ " + t, "Window opened by the Mac mini at \(t)")
-                         : ("● " + t, "Window opened by your own use at \(t)")
+        return byPrewarm ? ("▲ " + t, "Window opened by prewarm at \(t)")
+                         : ("● " + t, "Window started at \(t)")
     }
 
     // MARK: - Pool builders
@@ -223,7 +203,7 @@ struct ContentView: View {
         let data = service.usageData
         let aw = autowake.services["claude"]
         var opener: (mark: String, help: String)?
-        if let data, data.sessionPercentage > 0, let reset = data.resetDate {
+        if let data, (data.session ?? 0) > 0, let reset = data.sessionReset {
             let start = reset.addingTimeInterval(-5 * 3600)
             opener = openerMark(byPrewarm: aw?.opened(windowStart: start) ?? false, start: start)
         }
@@ -236,15 +216,14 @@ struct ContentView: View {
             groupKey: nil,
             hasData: data != nil,
             loadingOrError: service.errorMessage,
-            needsLoginPrompt: service.errorMessage != nil,
-            sessionUsed: data?.sessionPercentage,
-            sessionReset: data?.resetDate,
+            sessionUsed: data?.session,
+            sessionReset: data?.sessionReset,
             sessionResetText: data?.sessionResetLabel,
-            sessionDetail: [data.flatMap { resetDetail($0.resetDate) }, opener?.help].compactMap { $0 }.joined(separator: "\n"),
-            weeklyUsed: data?.weeklyPercentage,
-            weeklyReset: data?.weeklyResetDate,
-            weeklyResetText: data?.weeklyResetLabel,
-            weeklyDetail: data.flatMap { resetDetail($0.weeklyResetDate) },
+            sessionDetail: [data.flatMap { resetDetail($0.sessionReset) }, opener?.help].compactMap { $0 }.joined(separator: "\n"),
+            weeklyUsed: data?.week,
+            weeklyReset: data?.weekReset,
+            weeklyResetText: data?.weekResetLabel,
+            weeklyDetail: data.flatMap { resetDetail($0.weekReset) },
             dailyEnabled: aw?.enabled ?? false,
             weeklyEnabled: nil,
             pendingAt: nil,
@@ -252,7 +231,7 @@ struct ContentView: View {
             lastDetectionAt: nil,
             openerText: opener?.mark,
             runOutETA: nil,
-            weekUsedUp: (data?.weeklyPercentage ?? 0) >= 1,
+            weekUsedUp: (data?.week ?? 0) >= 1,
             stillAvailable: stillAvailable(excluding: "claude"),
             autowake: aw
         )
@@ -283,7 +262,6 @@ struct ContentView: View {
             groupKey: groupKey,
             hasData: g != nil,
             loadingOrError: agy.errorMessage,
-            needsLoginPrompt: false,
             sessionUsed: g?.fiveHour?.used,
             sessionReset: g?.fiveHour?.resetDate,
             sessionResetText: g?.fiveHour?.sessionResetLabel,
@@ -310,54 +288,10 @@ struct ContentView: View {
     @ViewBuilder
     private var claudeExpandedDetails: some View {
         if let data = service.usageData {
-            if data.hasSonnetData || data.hasClaudeDesignData {
+            if let sonnet = data.sonnet, sonnet > 0 {
                 Divider().opacity(0.3).padding(.vertical, 2)
-                VStack(alignment: .leading, spacing: 7) {
-                    if data.hasSonnetData {
-                        PoolBarRow(
-                            title: "Sonnet",
-                            resetText: data.sonnetResetLabel ?? "Weekly",
-                            progress: data.sonnetPercentage,
-                            detail: resetDetail(data.sonnetResetDate),
-                            rightNote: nil
-                        )
-                    }
-                    if data.hasClaudeDesignData {
-                        PoolBarRow(
-                            title: "Design",
-                            resetText: data.claudeDesignResetLabel ?? "Weekly",
-                            progress: data.claudeDesignPercentage,
-                            detail: resetDetail(data.claudeDesignResetDate),
-                            rightNote: nil
-                        )
-                    }
-                }
-            }
-            if data.hasExtraUsage {
-                Divider().opacity(0.3).padding(.vertical, 2)
-                PoolBarRow(
-                    title: "Extra",
-                    resetText: "\(Int(data.extraUsageSpent)) of \(Int(data.extraUsageLimit)) credits",
-                    progress: data.extraUsagePercentage,
-                    detail: nil,
-                    rightNote: nil
-                )
-            }
-            if data.hasRoutineData {
-                Divider().opacity(0.3).padding(.vertical, 2)
-                PoolBarRow(
-                    title: "Routines",
-                    resetText: "\(data.routineRunsRemaining) of \(data.routineRunsLimit) remaining",
-                    progress: data.routineRunsPercentage,
-                    detail: nil,
-                    rightNote: "\(data.routineRunsUsed)/\(data.routineRunsLimit)"
-                )
-            }
-            if data.rateLimitStatus == "Limited" {
-                Divider().opacity(0.3).padding(.vertical, 2)
-                Label("Rate limited", systemImage: "bolt.slash.fill")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.orange)
+                PoolBarRow(title: "Sonnet", resetText: data.sonnetResetLabel ?? "Weekly", progress: sonnet,
+                           detail: resetDetail(data.sonnetReset), rightNote: nil)
             }
         }
         Divider().opacity(0.3).padding(.vertical, 2)
@@ -378,67 +312,6 @@ struct ContentView: View {
 
     // MARK: - Banners & shared blocks
 
-    private var updateBanner: some View {
-        Group {
-            switch updater.updateState {
-            case .none:
-                EmptyView()
-            case .available(let version, let downloadURL):
-                HStack(spacing: 8) {
-                    Image(systemName: "arrow.down.circle.fill")
-                        .foregroundStyle(.blue)
-                        .font(.system(size: 13))
-                    Text("v\(version) available")
-                        .font(.system(size: 11, weight: .medium))
-                    Spacer()
-                    Button("Update Now") { updater.downloadUpdate(from: downloadURL) }
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.blue)
-                        .buttonStyle(.plain)
-                    Button { updater.updateState = .none } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(Color.blue.opacity(0.08))
-            case .downloading(let progress):
-                HStack(spacing: 8) {
-                    Image(systemName: "arrow.down.circle")
-                        .foregroundStyle(.blue)
-                        .font(.system(size: 13))
-                    Text("Downloading… \(Int(progress * 100))%")
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(Color.blue.opacity(0.08))
-            case .ready(let localURL):
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .font(.system(size: 13))
-                    Text("Update ready")
-                        .font(.system(size: 11, weight: .medium))
-                    Spacer()
-                    Button("Open & Install") {
-                        NSWorkspace.shared.open(localURL)
-                        updater.updateState = .none
-                    }
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.green)
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(Color.green.opacity(0.08))
-            }
-        }
-    }
-
     private var staleBanner: some View {
         HStack(spacing: 6) {
             Image(systemName: "clock.badge.exclamationmark.fill")
@@ -457,37 +330,6 @@ struct ContentView: View {
         .padding(.vertical, 7)
         .background(Color.orange.opacity(0.10))
         .clipShape(RoundedRectangle(cornerRadius: 8))
-    }
-
-    private var loadingView: some View {
-        VStack(spacing: 12) {
-            ProgressView().scaleEffect(1.3)
-            Text("Loading usage data…")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 48)
-    }
-
-    private func errorView(_ message: String) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 28))
-                .foregroundStyle(.orange)
-            Text(message)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button("Try Again") {
-                service.refresh()
-                agy.refresh()
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 32)
     }
 
     private var agySessionsBlock: some View {
@@ -547,7 +389,7 @@ struct ContentView: View {
         let lastOK = aw.watchLastOkPoll
         let stale = lastOK.map { Date().timeIntervalSince($0) > 3600 } ?? (aw.watchLastError != nil)
         guard stale else { return nil }
-        return "Mac mini quota check failing" + (lastOK.map { " since \(PoolFormatting.shortOrTime($0))" } ?? "")
+        return "Quota check failing on \(autowake.host)" + (lastOK.map { " since \(PoolFormatting.shortOrTime($0))" } ?? "")
     }
 
     @ViewBuilder private var footer: some View {
@@ -557,6 +399,7 @@ struct ContentView: View {
     private var cardsFooter: some View {
         HStack {
             Button("Quit QuotaWindow") { NSApplication.shared.terminate(nil) }.foregroundStyle(.secondary)
+            Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "").font(.system(size: 10)).foregroundStyle(.tertiary)
             Spacer()
             Button("Done") { showCards = false }.keyboardShortcut(.defaultAction)
         }
@@ -570,7 +413,7 @@ struct ContentView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
                 if let data = service.usageData {
-                    Text("Updated \(data.lastUpdatedFormatted)")
+                    Text("Updated \(PoolFormatting.hhmm(data.lastUpdated))")
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
                 } else if let agyDate = agy.usage?.lastUpdated {
@@ -586,7 +429,7 @@ struct ContentView: View {
                     Label(note, systemImage: "exclamationmark.circle")
                         .font(.system(size: 10))
                         .foregroundStyle(.orange)
-                        .help("The Mac mini checks Antigravity quotas every 15 minutes to catch resets. Details: prewarm agy")
+                        .help("The always-on Mac checks Antigravity quotas every 15 minutes to catch resets. Details: prewarm agy")
                 }
             }
 

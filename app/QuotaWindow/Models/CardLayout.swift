@@ -4,11 +4,20 @@ import Combine
 /// Order and visibility of the cards, shared by the panel and the menu bar item.
 /// Hiding a card never changes its prewarm schedule.
 final class CardLayout: ObservableObject {
-    static let shared = CardLayout()
+    static let shared = CardLayout(defaults: demoDefaults ?? .standard)
+    /// The demo starts from the default layout and leaves the real one alone.
+    private static var demoDefaults: UserDefaults? {
+        let name = "io.github.weichenyeh.QuotaWindow.demo"
+        guard CommandLine.arguments.contains(where: { $0.hasPrefix("--demo") }), let d = UserDefaults(suiteName: name) else { return nil }
+        d.removePersistentDomain(forName: name)
+        return d
+    }
     static let all = ["claude", "codex", "ag-gemini", "ag-claude"]
 
     @Published private(set) var order: [String]
     @Published private(set) var hidden: Set<String>
+    /// Cards whose tool isn't installed; found at launch, never saved.
+    @Published var missing: Set<String> = []
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -25,8 +34,8 @@ final class CardLayout: ObservableObject {
         }
     }
 
-    var visible: [String] { order.filter { !hidden.contains($0) } }
-    func isVisible(_ id: String) -> Bool { !hidden.contains(id) }
+    var visible: [String] { order.filter(isVisible) }
+    func isVisible(_ id: String) -> Bool { !hidden.contains(id) && !missing.contains(id) }
 
     func setVisible(_ id: String, _ on: Bool) {
         if on { hidden.remove(id) } else { hidden.insert(id) }

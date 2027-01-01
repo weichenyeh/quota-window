@@ -1,105 +1,157 @@
 #!/usr/bin/env bash
-# install.sh — install one role of QuotaWindow on this Mac.
+# install.sh — install QuotaWindow on this Mac.
 #
-#   ./install.sh server   the always-on machine (Mac mini): schedules and sends the
-#                         prewarm requests, checks sign-in state, keeps the status
-#   ./install.sh app      the machine you work on (MacBook): menu bar app + `prewarm`
-#                         remote (same name and actions as on the server), over SSH
+#   ./install.sh              see quota on this Mac: builds the menu bar app, nothing else
+#   ./install.sh --check      say what an install would need and change, then stop
+#   ./install.sh uninstall    remove the app, its settings and its cache
 #
-# The same repo checkout serves both roles. The server host the app talks to is
-# $QW_SERVER (default: mac-mini, an ~/.ssh/config alias).
+# Two Macs, with an always-on one sending prewarm requests (docs/two-macs.md):
+#   ./install.sh server                    on the always-on Mac
+#   QW_SERVER=<ssh host> ./install.sh app  on the Mac you work on
+#
+# Every check runs before the first change. A failed check leaves the Mac as it was.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROLE="${1:-}"
-SERVER="${QW_SERVER:-mac-mini}"
+ROLE="${1:-mac}"
 STATE="$HOME/.quotawindow"
 BIN="$HOME/.local/bin"
+DOMAIN="${QW_BUNDLE_ID:-io.github.weichenyeh.QuotaWindow}"
+APPS="${QW_APPS_DIR:-/Applications}"
+APP="$APPS/QuotaWindow.app"
+
+say()  { printf '%s\n' "$*"; }
+fail() { printf 'Stopped: %s\nNothing was changed.\n' "$*" >&2; exit 1; }
+
+find_tool() {  # the same folders the app looks in, then the login shell
+  local d p
+  for d in "$BIN" ${QW_TOOL_DIRS-/opt/homebrew/bin /usr/local/bin} "$HOME/.claude/local"; do
+    if [ -x "$d/$1" ]; then printf '%s' "$d/$1"; return 0; fi
+  done
+  [ -z "${QW_TOOL_DIRS+set}" ] || return 1   # tests: only the folders named
+  p="$(/bin/zsh -lic "printf '\n__QW__%s\n' \"\$(command -v $1)\"" 2>/dev/null </dev/null | sed -n 's/^__QW__\(\/.*\)/\1/p' | tail -1)"
+  [ -n "$p" ] && printf '%s' "$p"
+}
 
 case "$ROLE" in
-  server|app) ;;
-  *) echo "用法：./install.sh server | app" >&2; exit 2 ;;
+  mac|app|server|uninstall|--check) ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
-[ "$(uname)" = "Darwin" ] || { echo "只支援 macOS" >&2; exit 1; }
-mkdir -p "$STATE" "$BIN"
 
-if [ "$ROLE" = "server" ]; then
-  # 解析外部 CLI 輸出的測試沒過就不安裝：格式改變時在這裡停下，而不是讓排程靜默中斷。
-  if ! (cd "$REPO" && /usr/bin/python3 -I -m unittest discover -s tests -q); then
-    echo "測試未通過，未安裝；先看 tests/ 的失敗訊息" >&2
-    exit 1
+# ── Checks ────────────────────────────────────────────────────────────────
+[ "$(uname)" = "Darwin" ] || fail "QuotaWindow runs on macOS only."
+[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ] || fail "macOS 13 or later is needed."
+CONFIGURED="$(defaults read "$DOMAIN" serverHost 2>/dev/null || true)"
+SERVER="${QW_SERVER:-$CONFIGURED}"
+
+if [ "$ROLE" = uninstall ]; then
+  if [ -f "$HOME/Library/LaunchAgents/com.autowake.ping.plist" ] || [ -f "$HOME/Library/LaunchAgents/com.yeh.codex-autowake.plist" ] \
+     || [ -f "$HOME/Library/LaunchAgents/com.yeh.agy-autowake.plist" ]; then
+    fail "this Mac sends prewarm requests. Remove the schedules first: docs/two-macs.md#remove-the-server"
   fi
-  echo "▸ prewarm（Claude 與 Antigravity 的開關與平日／週末排程）"
-  install -m 755 "$REPO/server/prewarm.py" "$STATE/prewarm.py"
-  ln -sf "$STATE/prewarm.py" "$BIN/prewarm"
-
-  echo "▸ Claude 執行腳本 → ~/.claude-autowake/bin"
-  mkdir -p "$HOME/.claude-autowake/bin"
-  for f in autowake.sh config.sh status.sh; do
-    install -m 755 "$REPO/server/claude/$f" "$HOME/.claude-autowake/bin/$f"
+  pkill -x QuotaWindow 2>/dev/null || true
+  for target in "$APP" "$HOME/.cache/quotawindow" "$HOME/Library/Application Support/QuotaWindow" "$STATE"; do
+    [ ! -e "$target" ] || { rm -rf "$target"; say "Removed $target"; }
   done
-  if [ ! -f "$HOME/Library/LaunchAgents/com.autowake.ping.plist" ]; then
-    # First install only: sync.sh writes a single daily schedule from PING_TIMES,
-    # which would overwrite prewarm's weekday/weekend split on later runs.
-    (cd "$REPO/server/claude" && ./sync.sh)
-  fi
-
-  echo "▸ Antigravity 執行腳本（重新安裝保留平日／週末排程）"
-  /usr/bin/python3 "$REPO/server/antigravity/agy_autowake.py" install
-
-  if [ -x "$BIN/codex" ]; then
-    echo "▸ Codex 執行腳本"
-    /usr/bin/python3 "$REPO/server/codex/codex_autowake.py" install
-  fi
-
-  echo "▸ 登入狀態檢查（在登入階段每 6 小時跑一次）"
-  "$BIN/prewarm" install-check-agent
-
-  echo server > "$STATE/role"
-  echo
-  "$BIN/prewarm" doctor || true
+  if [ "$(readlink "$BIN/prewarm" 2>/dev/null)" = "$REPO/cli/prewarm.py" ]; then rm "$BIN/prewarm"; say "Removed $BIN/prewarm"; fi
+  defaults delete "$DOMAIN" >/dev/null 2>&1 || true
+  say "QuotaWindow is removed. Claude Code, Codex and Antigravity, and their sign-ins, are untouched."
   exit 0
 fi
 
-# ── app ──────────────────────────────────────────────────────────────────
-echo "▸ build QuotaWindow"
-(cd "$REPO/app" && ./scripts/build.sh >/dev/null)
-APP_SRC="$REPO/app/build/QuotaWindow.app"
+CLAUDE="$(find_tool claude || true)"; CODEX="$(find_tool codex || true)"; AGY="$(find_tool agy || true)"
+say "Found on this Mac:"
+say "  Claude Code   ${CLAUDE:-not installed}"
+say "  Codex         ${CODEX:-not installed}"
+say "  Antigravity   ${AGY:-not installed}"
+[ -n "$CLAUDE$CODEX$AGY" ] || [ "$ROLE" = app ] || fail "install Claude Code, Codex or Antigravity CLI and sign in first."
 
-echo "▸ 安裝到 /Applications（舊版備份到 $STATE/backup）"
-mkdir -p "$STATE/backup"
-pkill -x QuotaWindow 2>/dev/null || true
-pkill -x ClaudeUsageMonitor 2>/dev/null || true
-sleep 1
-for old in /Applications/QuotaWindow.app /Applications/ClaudeUsageMonitor.app; do
-  if [ -d "$old" ]; then
-    rm -rf "$STATE/backup/$(basename "$old")"
-    mv "$old" "$STATE/backup/"
+if [ "$ROLE" != server ]; then
+  xcrun --find swiftc >/dev/null 2>&1 || fail "Apple's Command Line Tools are missing. Run: xcode-select --install"
+fi
+if [ "$ROLE" = app ] && { [ -z "$SERVER" ] || [ "$SERVER" = local ]; }; then
+  fail "name the always-on Mac: QW_SERVER=<ssh host> ./install.sh app"
+fi
+if [ "$ROLE" = mac ] && [ -n "$CONFIGURED" ] && [ "$CONFIGURED" != local ]; then
+  fail "this Mac uses prewarm on $CONFIGURED. Update it with: ./install.sh app
+To use this Mac alone instead, first run: defaults delete $DOMAIN serverHost"
+fi
+if [ "$ROLE" = --check ]; then
+  say; say "./install.sh would:"
+  say "  build the app from this folder"
+  say "  put it in $APP$([ ! -d "$APP" ] || printf ' (the current one moves to %s/backup)' "$STATE")"
+  say "  open it"
+  say "It adds no login item, no background job and no terminal command, and sends no request to a model."
+  exit 0
+fi
+
+# ── Always-on Mac ─────────────────────────────────────────────────────────
+if [ "$ROLE" = server ]; then
+  # Parsers of other tools' output are tested first: a changed format stops here, not silently on a schedule.
+  (cd "$REPO" && /usr/bin/python3 -I -m unittest discover -s tests -q) || fail "the tests did not pass."
+  mkdir -p "$STATE" "$BIN"
+  say "▸ prewarm command"
+  install -m 755 "$REPO/server/prewarm.py" "$STATE/prewarm.py"
+  ln -sf "$STATE/prewarm.py" "$BIN/prewarm"
+  if [ -n "$CLAUDE" ]; then
+    say "▸ Claude → ~/.claude-autowake/bin"
+    mkdir -p "$HOME/.claude-autowake/bin"
+    for f in autowake.sh config.sh status.sh; do
+      install -m 755 "$REPO/server/claude/$f" "$HOME/.claude-autowake/bin/$f"
+    done
+    # First install only: sync.sh writes one daily time and would overwrite the weekday/weekend split.
+    [ -f "$HOME/Library/LaunchAgents/com.autowake.ping.plist" ] || (cd "$REPO/server/claude" && ./sync.sh)
   fi
-done
-ditto "$APP_SRC" /Applications/QuotaWindow.app
-defaults write io.github.weichenyeh.QuotaWindow serverHost "$SERVER"
+  if [ -n "$AGY" ]; then
+    say "▸ Antigravity (keeps its weekday and weekend times)"
+    /usr/bin/python3 "$REPO/server/antigravity/agy_autowake.py" install
+  fi
+  if [ -n "$CODEX" ]; then
+    say "▸ Codex"
+    /usr/bin/python3 "$REPO/server/codex/codex_autowake.py" install
+  fi
+  say "▸ Sign-in check, every 6 hours inside the login session"
+  "$BIN/prewarm" install-check-agent
+  echo server > "$STATE/role"
+  say; "$BIN/prewarm" doctor || true
+  exit 0
+fi
 
-echo "▸ 登入項目：QuotaWindow 取代 ClaudeUsageMonitor"
-osascript <<'OSA' >/dev/null
-tell application "System Events"
-  repeat with n in {"ClaudeUsageMonitor", "QuotaWindow"}
-    if exists login item n then delete login item n
-  end repeat
-  make login item at end with properties {path:"/Applications/QuotaWindow.app", hidden:true}
-end tell
-OSA
+# ── Menu bar app ──────────────────────────────────────────────────────────
+say; say "▸ Building QuotaWindow $(cat "$REPO/VERSION")"
+LOG="$(mktemp)"
+if ! (cd "$REPO/app" && ./scripts/build.sh --no-dmg) >"$LOG" 2>&1; then
+  tail -20 "$LOG" >&2; fail "the build failed (full log: $LOG)."
+fi
+rm -f "$LOG"
 
-echo "▸ prewarm 遙控器 → $BIN/prewarm"
-rm -f "$BIN/autowake"
-ln -sf "$REPO/cli/prewarm.py" "$BIN/prewarm"
+pkill -x QuotaWindow 2>/dev/null || true
+if [ -d "$APP" ]; then
+  mkdir -p "$STATE/backup"
+  rm -rf "$STATE/backup/QuotaWindow.app"
+  mv "$APP" "$STATE/backup/"
+  say "▸ The previous app is in $STATE/backup"
+fi
+mkdir -p "$APPS"
+ditto "$REPO/app/build/QuotaWindow.app" "$APP"
+say "▸ Installed $APP"
 
-echo app > "$STATE/role"
-open -g /Applications/QuotaWindow.app
+if [ "$ROLE" = app ]; then
+  defaults write "$DOMAIN" serverHost "$SERVER"
+  mkdir -p "$STATE" "$BIN"
+  ln -sf "$REPO/cli/prewarm.py" "$BIN/prewarm"
+  echo app > "$STATE/role"
+  say "▸ prewarm command → $BIN/prewarm (keep this folder: the command runs from it)"
+fi
+open -g "$APP"
 
-echo
-if ssh -o BatchMode=yes -o ConnectTimeout=8 "$SERVER" '~/.local/bin/prewarm status' ; then
-  echo "OK  連得到 server（${SERVER}）"
+if [ "$ROLE" = app ]; then
+  if ssh -o BatchMode=yes -o ConnectTimeout=8 "$SERVER" '~/.local/bin/prewarm status'; then
+    say "OK  $SERVER answers."
+  else
+    say "$SERVER does not answer. Run ./install.sh server there, then check: ssh $SERVER"
+  fi
 else
-  echo "缺  連不到 server（${SERVER}）的 prewarm：先在那台執行 ./install.sh server"
+  say; say "Done. QuotaWindow is in the menu bar; click it to see your quota."
+  say "Right-click it for Launch at Login. Remove it with: ./install.sh uninstall"
 fi

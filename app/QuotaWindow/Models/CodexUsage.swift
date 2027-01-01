@@ -1,6 +1,6 @@
 import Foundation
 
-/// Same Mac mini account for both current usage and prewarm observations.
+/// Current usage and, where prewarm is installed, what the last daily request did to the reset time.
 struct CodexUsage: Decodable {
     let dailyTime: String?
     let enabled: Bool
@@ -16,6 +16,7 @@ struct CodexUsage: Decodable {
     let before: Double?
     let after: Double?
     let confirm: Double?
+    let error: String?
 
     static func decode(_ output: String) -> CodexUsage? {
         let decoder = JSONDecoder()

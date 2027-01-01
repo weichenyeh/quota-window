@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct ClaudeUsageMonitorApp: App {
+struct QuotaWindowApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
     var body: some Scene {

@@ -36,6 +36,7 @@ final class AgySessionService: ObservableObject {
         .appendingPathComponent(".gemini/antigravity-cli/brain").path
 
     func refresh() {
+        guard !Demo.on else { return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self else { return }
             let list = self.load()

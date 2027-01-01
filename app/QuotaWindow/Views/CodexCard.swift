@@ -32,7 +32,7 @@ struct CodexCard: View {
             return Date(timeIntervalSince1970: epoch)
         }
         let session = reset(u?.resetsAt), week = reset(u?.weeklyResetsAt)
-        let error = service.codexUnavailable ? "Mac mini unavailable · Refresh to retry" :
+        let error = service.codexUnavailable || u?.error != nil ? service.codexProblem :
             (u?.stale == true ? "Out of date · Refresh to check quota" :
                 (u != nil && session == nil && week == nil ? "No current limit data" : nil))
         return QuotaPool(
@@ -49,11 +49,11 @@ struct CodexCard: View {
     }
 
     var body: some View {
-        PoolCard(pool: pool, isExpanded: expanded, onToggleExpand: toggle, onRetryLogin: nil) {
+        PoolCard(pool: pool, isExpanded: expanded, onToggleExpand: toggle) {
             if let u = service.codex {
                 VStack(alignment: .leading, spacing: 4) {
-                    if !u.loaded { Text("Schedule not loaded on Mac mini").foregroundStyle(.orange) }
-                    Text(evidence(u) + " · Updated " + PoolFormatting.hhmm(u.readAt))
+                    if service.canSchedule && !u.loaded { Text("Schedule not loaded").foregroundStyle(.orange) }
+                    Text((service.canSchedule ? evidence(u) + " · " : "") + "Updated " + PoolFormatting.hhmm(u.readAt))
                     if u.before != nil || u.after != nil {
                         Text("Reset " + clock(u.before) + " → " + clock(u.after)).monospacedDigit()
                     }

@@ -1,31 +1,15 @@
-# Security Policy
+# Security
 
-## Supported Versions
+**QuotaWindow holds no credentials and makes no network connection of its own.** It runs Claude Code, Codex CLI and
+Antigravity CLI, which use their own sign-ins. The README lists [what it reads and writes](README.md#how-it-works).
+With two Macs it also connects over SSH, and can send an optional heartbeat to a monitoring address you set.
 
-| Version | Supported |
-|---------|-----------|
-| ≥ 1.4.x | ✅ Yes     |
-| < 1.4   | ❌ No      |
+Versions before 0.9 had their own claude.ai sign-in window and kept the session key unencrypted in the app's preferences.
+0.9 removes that window, and deletes the stored key and cookies the first time it opens. To end that session as well, sign out of it in your Claude account settings.
 
-## How It Works (Transparency)
+Only the latest release gets fixes.
 
-ClaudeUsageMonitor uses a hidden `WKWebView` that loads `claude.ai/settings/usage` using your existing browser session — the same WebKit cookie store used by Safari. It does **not**:
+## Report a problem
 
-- Store your Claude credentials
-- Send your data to any third-party server
-- Make requests to any server other than `claude.ai`
-- Require an API key or access token
-
-All data stays on your machine. The app is open source — you can audit every line at [github.com/theDanButuc/Claude-Usage-Monitor](https://github.com/theDanButuc/Claude-Usage-Monitor).
-
-## Reporting a Vulnerability
-
-If you discover a security vulnerability, please **do not open a public GitHub Issue**.
-
-Instead, report it privately:
-
-1. Go to the [Security tab](https://github.com/theDanButuc/Claude-Usage-Monitor/security/advisories/new) on GitHub
-2. Click **"Report a vulnerability"**
-3. Describe the issue with as much detail as possible
-
-You can expect a response within **48 hours**. If the vulnerability is confirmed, a fix will be released as soon as possible and you will be credited in the release notes (unless you prefer to remain anonymous).
+Please don't open a public issue. Use [Report a vulnerability](https://github.com/weichenyeh/quota-window/security/advisories/new),
+and leave out tokens, cookies and conversation logs.

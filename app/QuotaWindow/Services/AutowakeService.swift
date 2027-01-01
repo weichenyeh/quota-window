@@ -14,7 +14,7 @@ struct PoolFlags {
 }
 
 /// One service's prewarm schedule and last run, as reported by `prewarm status --json`
-/// on the Mac mini.
+/// on the Mac that sends the requests.
 struct AutowakeStatus {
     var enabled: Bool
     var weekday: String?         // "HH:mm", Mon–Fri
@@ -22,10 +22,10 @@ struct AutowakeStatus {
     var lastTime: Date?
     var lastOutcome: String?     // "ok", "disabled", "used_up", "failed"…
     var lastDetail: String?
-    /// Sign-in on the Mac mini, checked inside its login session (never over SSH):
+    /// Sign-in on that Mac, checked inside its login session (never over SSH):
     /// ok / needs_sign_in / no_session (check hasn't run: nobody logged in) / error / unknown
     var authState: String = "unknown"
-    /// End of the Mac mini's claude.ai login: it ends somewhere between these two days
+    /// End of its Claude Code login: it ends somewhere between these two days
     /// (from `claude auth status --text`). Using Claude does not extend it.
     var signInEarly: Date?
     var signInLate: Date?
@@ -48,15 +48,15 @@ struct AutowakeStatus {
     /// A plain sentence when sign-in needs attention, nil when fine.
     var authProblem: String? {
         switch authState {
-        case "needs_sign_in": return "Signed out on the Mac mini — screen-share in and sign in again"
-        case "no_session":    return "Mac mini has no login session — prewarm can't run until someone logs in"
-        case "error":         return "Couldn't check sign-in on the Mac mini"
+        case "needs_sign_in": return "Signed out on the always-on Mac — screen-share in and sign in again"
+        case "no_session":    return "Nobody is logged in on the always-on Mac — prewarm can't run until someone logs in"
+        case "error":         return "Couldn't check sign-in on the always-on Mac"
         default:              return nil
         }
     }
 
     /// Whether a window that started at `start` was opened by this prewarm run.
-    /// True when a request from the Mac mini (the daily prewarm, or an On-reset send for `group`)
+    /// True when a prewarm request (the daily prewarm, or an On-reset send for `group`)
     /// landed within 15 minutes of when this window began.
     func opened(windowStart start: Date, group: String? = nil) -> Bool {
         let near: (Date?) -> Bool = { t in t.map { abs($0.timeIntervalSince(start)) < 15 * 60 } ?? false }
@@ -113,9 +113,9 @@ struct AutowakeStatus {
     }
 }
 
-/// Talks to the `prewarm` command on the Mac mini over SSH: reads status every
-/// 15 minutes (and after every change) and runs on/off/set/now for the app's controls.
-/// The Mac mini stays the only place that schedules or sends anything.
+/// Reads Codex quota and talks to the `prewarm` command: on this Mac, or over SSH when another
+/// always-on Mac does the scheduling. Status is read every 15 minutes and after every change.
+/// The app itself never schedules or sends anything.
 final class AutowakeService: ObservableObject {
 
     static let shared = AutowakeService()
@@ -125,8 +125,17 @@ final class AutowakeService: ObservableObject {
     @Published var busy: Set<String> = []          // services with a command in flight
     @Published var lastError: String?
 
-    /// SSH host of the server role; set by `./install.sh app` (QW_SERVER), default mac-mini.
-    private var host: String { UserDefaults.standard.string(forKey: "serverHost") ?? "mac-mini" }
+    /// Which Mac runs prewarm: "local", or the SSH host set by `QW_SERVER=… ./install.sh app`.
+    var host: String { UserDefaults.standard.string(forKey: "serverHost") ?? "local" }
+    var isLocal: Bool { host == "local" }
+    /// False on a Mac that only looks at quota; the cards then leave out every schedule control.
+    var canSchedule: Bool {
+        if Demo.on { return Demo.schedule }
+        return !isLocal || FileManager.default.fileExists(atPath: NSHomeDirectory() + "/.quotawindow/prewarm.py")
+    }
+    var codexProblem: String {
+        isLocal ? "Run `codex login` in Terminal, then refresh" : "\(host) unavailable · Refresh to retry"
+    }
     private let prewarm = "~/.local/bin/prewarm"
     private let queue = DispatchQueue(label: "AutowakeService")
     private var loading = false
@@ -136,12 +145,12 @@ final class AutowakeService: ObservableObject {
     @Published var codexUnavailable = false
 
     func refreshCodex(maxAge: TimeInterval = 60) {
-        guard !queryingCodex, CardLayout.shared.isVisible("codex") else { return }
+        guard !Demo.on, !queryingCodex, CardLayout.shared.isVisible("codex") else { return }
         if let usage = codex, Date().timeIntervalSince(usage.readAt) < maxAge { return }
         queryingCodex = true
         quotaQueue.async { [weak self] in
             guard let self else { return }
-            let (text, code) = self.ssh("/usr/bin/python3 ~/.codex-autowake/bin/codex_autowake.py card", timeout: 52)
+            let (text, code) = self.readCodexCard()
             let parsed = code == 0 ? CodexUsage.decode(text) : nil
             DispatchQueue.main.async {
                 self.queryingCodex = false
@@ -154,11 +163,11 @@ final class AutowakeService: ObservableObject {
     func refresh(maxAge: TimeInterval = 15 * 60) {
         refreshCodex(maxAge: min(maxAge, 60))
         let age = gatheredAt.map { Date().timeIntervalSince($0) } ?? .infinity
-        guard age > maxAge, !loading else { return }
+        guard canSchedule, !Demo.on, age > maxAge, !loading else { return }
         loading = true
         queue.async { [weak self] in
             guard let self else { return }
-            let (out, _) = self.ssh("\(self.prewarm) status --json", timeout: 60)
+            let (out, _) = self.shell("\(self.prewarm) status --json", timeout: 60)
             DispatchQueue.main.async {
                 self.loading = false
                 if let parsed = Self.parse(out) {
@@ -171,13 +180,14 @@ final class AutowakeService: ObservableObject {
 
     /// on / off / set / now, then re-read status.
     func perform(_ service: String, _ args: [String]) {
+        guard !Demo.on else { return }
         busy.insert(service)
         lastError = nil
         let cmd = ([prewarm] + args.prefix(1) + [service] + args.dropFirst()).joined(separator: " ")
         queue.async { [weak self] in
             guard let self else { return }
-            let (_, code) = self.ssh(cmd, timeout: 380)
-            let (out, _) = self.ssh("\(self.prewarm) status --json", timeout: 60)
+            let (_, code) = self.shell(cmd, timeout: 380)
+            let (out, _) = self.shell("\(self.prewarm) status --json", timeout: 60)
             DispatchQueue.main.async {
                 self.busy.remove(service)
                 if code != 0 { self.lastError = "\(args.first ?? "") \(service) failed (exit \(code))" }
@@ -199,7 +209,22 @@ final class AutowakeService: ObservableObject {
         }
     }
 
-    private func ssh(_ command: String, timeout: TimeInterval) -> (String, Int32) {
+    private func readCodexCard() -> (String, Int32) {
+        let installed = ".codex-autowake/bin/codex_autowake.py"
+        guard isLocal else { return shell("/usr/bin/python3 ~/\(installed) card", timeout: 52) }
+        guard let codex = Tools.find("codex"), let bundled = Bundle.main.path(forResource: "codex_autowake", ofType: "py") else { return ("", -1) }
+        let own = NSHomeDirectory() + "/" + installed
+        let script = FileManager.default.fileExists(atPath: own) ? own : bundled
+        let out = Tools.run("/usr/bin/python3", ["-I", "-B", script, "card"], in: Tools.workDir, env: ["QW_CODEX": codex], timeout: 52)
+        return (out.text, out.status)
+    }
+
+    /// Runs a `prewarm` command where prewarm lives.
+    private func shell(_ command: String, timeout: TimeInterval) -> (String, Int32) {
+        if isLocal {
+            let out = Tools.run("/bin/sh", ["-c", command], timeout: timeout)
+            return (out.text, out.status)
+        }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
         proc.arguments = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", host, command]

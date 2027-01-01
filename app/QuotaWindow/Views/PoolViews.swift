@@ -10,7 +10,6 @@ struct QuotaPool: Identifiable {
 
     var hasData: Bool
     var loadingOrError: String?
-    var needsLoginPrompt: Bool = false
 
     var sessionUsed: Double?
     var sessionReset: Date?
@@ -42,7 +41,7 @@ struct QuotaPool: Identifiable {
 
     /// "Next 21:00 · resets 02:00", "Next Sat 07:00 · resets 12:00", or that nothing will go out.
     var nextSendText: String {
-        guard autowake != nil else { return "No status from Mac mini yet" }
+        guard autowake != nil else { return "No prewarm status yet" }
         guard let next = nextSend else { return "Daily off · nothing will be sent" }
         return "Next \(PoolFormatting.timeOrWeekday(next)) · resets \(PoolFormatting.hhmm(next.addingTimeInterval(5 * 3600)))"
     }
@@ -61,7 +60,6 @@ struct PoolCard<ExpandedContent: View>: View {
     let pool: QuotaPool
     let isExpanded: Bool
     let onToggleExpand: () -> Void
-    let onRetryLogin: (() -> Void)?
     @ViewBuilder let expandedContent: () -> ExpandedContent
     @State private var headerHover = false
 
@@ -76,18 +74,9 @@ struct PoolCard<ExpandedContent: View>: View {
                 barsBlock
                 statusNotes
             } else if let msg = pool.loadingOrError {
-                HStack(spacing: 8) {
-                    Text(msg)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if pool.needsLoginPrompt, let onRetryLogin {
-                        Button("Sign in", action: onRetryLogin)
-                            .font(.system(size: 11, weight: .medium))
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
-                    }
-                }
+                Text(msg)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
             } else {
                 Text("Loading…")
                     .font(.system(size: 11))
@@ -95,8 +84,10 @@ struct PoolCard<ExpandedContent: View>: View {
             }
 
             if isExpanded {
-                Divider().opacity(0.3).padding(.vertical, 2)
-                PoolScheduleEditor(pool: pool)
+                if autowake.canSchedule {
+                    Divider().opacity(0.3).padding(.vertical, 2)
+                    PoolScheduleEditor(pool: pool)
+                }
                 expandedContent()
             }
         }
@@ -123,6 +114,7 @@ struct PoolCard<ExpandedContent: View>: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .minimumScaleFactor(pool.weeklyEnabled == nil ? 1 : 0.85)   // the long names share the row with two chips
                         .layoutPriority(1)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10.5, weight: .bold))
@@ -141,7 +133,7 @@ struct PoolCard<ExpandedContent: View>: View {
             .buttonStyle(.plain)
             .padding(.leading, -5)
             .onHover { headerHover = $0 }
-            .help(isExpanded ? "Collapse" : "Show schedule and details")
+            .help(isExpanded ? "Collapse" : "Show details")
 
             Spacer(minLength: 4)
 
@@ -163,6 +155,12 @@ struct PoolCard<ExpandedContent: View>: View {
                     .frame(width: 12, height: 12)
             }
 
+            if autowake.canSchedule { scheduleChips }
+        }
+    }
+
+    /// Only where prewarm is installed: a quota-only setup shows no switches that can't work.
+    @ViewBuilder private var scheduleChips: some View {
             switchChip(
                 // Off shows no time: a greyed-out time still reads as "set for 17:00".
                 label: pool.autowake == nil ? "–" : pool.dailyEnabled ? "Daily" + (pool.nextSend.map { " " + PoolFormatting.timeOrWeekday($0) } ?? "") : "Off",
@@ -187,7 +185,6 @@ struct PoolCard<ExpandedContent: View>: View {
                     autowake.perform(pool.serviceKey, ["group", g, "weekly", weeklyOn ? "off" : "on"])
                 }
             }
-        }
     }
 
     /// Days left before the earlier end date, the last safe day to sign in again: "3d", or "now".
@@ -208,7 +205,7 @@ struct PoolCard<ExpandedContent: View>: View {
         case let (a?, _): span = "on \(f.string(from: a))"
         default: span = "any day now"
         }
-        return "Mac mini sign-in ends \(span) — screen-share in and run claude auth login"
+        return "The always-on Mac's sign-in ends \(span) — screen-share in and run claude auth login"
     }
 
     private var dailyHelp: String {
@@ -405,7 +402,7 @@ struct PoolScheduleEditor: View {
                 }
             }
         } else {
-            Text("No status from Mac mini yet")
+            Text("No prewarm status yet")
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
         }
@@ -477,7 +474,7 @@ struct PoolScheduleEditor: View {
                         .foregroundStyle(pool.accent)
                 } else {
                     Text("Waiting for the next weekly reset")
-                        .help("Right after a weekly reset, the Mac mini sends one request so the new week starts at once. If the daily time is under 5 hours away, it waits for that instead.")
+                        .help("Right after a weekly reset, the always-on Mac sends one request so the new week starts at once. If the daily time is under 5 hours away, it waits for that instead.")
                 }
                 if let t = flags?.lastFireTime {
                     let ok = flags?.lastFireOK ?? false

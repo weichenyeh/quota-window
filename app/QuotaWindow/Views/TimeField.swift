@@ -1,14 +1,14 @@
 import SwiftUI
 
 /// Type a time and press Return to save it. Esc or leaving the field puts the saved time back,
-/// so nothing changes on the Mac mini without Return.
+/// so nothing changes without Return.
 struct TimeField: View {
     let label: String
     let saved: String?
     var busy = false                 // a command for this service is in flight
     let save: (String) -> Void
     @State private var text = ""
-    @State private var sent: String?  // shown until the Mac mini answers, then the real time takes over
+    @State private var sent: String?  // shown until prewarm answers, then the real time takes over
     @FocusState private var focused: Bool
 
     private var valid: Bool { TimeEntry.parse(text) != nil }

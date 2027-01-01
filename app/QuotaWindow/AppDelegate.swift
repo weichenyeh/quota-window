@@ -1,28 +1,23 @@
 import AppKit
 import SwiftUI
 import Combine
-import UserNotifications
+import ServiceManagement
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
-    private var loginWindowController: LoginWindowController?
     private var refreshTimer: Timer?
-    private var updateCheckTimer: Timer?
     private var cancellables = Set<AnyCancellable>()
 
-    private let service       = ClaudeAPIService.shared
+    private let service       = ClaudeService.shared
     private let notifications = NotificationService.shared
-    private let updater       = UpdateService.shared
     private let agy           = AntigravityService.shared
     private let autowake      = AutowakeService.shared
     private let agySessions   = AgySessionService.shared
     private let habits        = HabitsService.shared
     private var sessionTimer: Timer?
     private var latestClaude: UsageData?
-
-    private var usageHistory: [(date: Date, pct: Double)] = []
 
     // MARK: - Refresh interval (persisted in UserDefaults)
 
@@ -41,31 +36,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        migrateFromClaudeUsageMonitor()
-
-        notifications.requestPermission()
+        if !Demo.on { ClaudeService.removeStoredLogin() }
         setupStatusItem()
         setupPopover()
         observeService()
         startApp()
         runSnapshotIfRequested()
-        // Upstream update check disabled: this is a personal fork, and installing
-        // the upstream DMG would overwrite it.
-    }
-
-    // MARK: - Settings carried over from the old bundle ID
-
-    /// The app was renamed from ClaudeUsageMonitor (com.yourname.ClaudeUsageMonitor);
-    /// copy the claude.ai login and preferences once so nobody has to sign in again.
-    private func migrateFromClaudeUsageMonitor() {
-        let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: "migratedFromClaudeUsageMonitor"),
-              let old = UserDefaults(suiteName: "com.yourname.ClaudeUsageMonitor") else { return }
-        for key in ["claudeSessionKey", "claudeOrgId", "refreshInterval"]
-        where defaults.object(forKey: key) == nil {
-            if let value = old.object(forKey: key) { defaults.set(value, forKey: key) }
-        }
-        defaults.set(true, forKey: "migratedFromClaudeUsageMonitor")
     }
 
     // MARK: - Status bar
@@ -128,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         button.title = ""
         button.toolTip = menuBarTooltip(claude: data)
-        UsageExport.write(claude: data, codex: autowake.codex)
+        if !Demo.on && !CommandLine.arguments.contains("--snapshot") { UsageExport.write(claude: data, codex: autowake.codex) }
     }
 
     private var codexItem: MenuBarLabel.Item {
@@ -146,16 +122,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var lines: [String] = CardLayout.shared.visible.compactMap { id in
             switch id {
             case "claude":
-                return data.map { line("Claude", $0.sessionPercentage, $0.sessionResetLabel, $0.weeklyPercentage) }
+                return data.map { line("Claude", $0.session ?? 0, $0.sessionResetLabel, $0.week ?? 0) }
             case "codex":
-                return "Codex — session " + codexItem.text + " · Mac mini"
+                return "Codex — session " + codexItem.text + (autowake.isLocal ? "" : " · " + autowake.host)
             default:
                 return agy.usage?.group(named: id == "ag-gemini" ? "Gemini Models" : "Claude and GPT models").map {
                     line("Antigravity \($0.name)", $0.fiveHour?.used ?? 0, $0.fiveHour?.sessionResetLabel, $0.weekly?.used ?? 0)
                 }
             }
         }
-        if let d = data { lines.append("Updated \(d.lastUpdatedFormatted)\(d.isStale ? " · stale" : "")") }
+        if let d = data { lines.append("Updated \(PoolFormatting.hhmm(d.lastUpdated))\(d.isStale ? " · stale" : "")") }
         return lines.isEmpty ? "AI Usage" : lines.joined(separator: "\n")
     }
 
@@ -165,40 +141,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let button = statusItem.button else { return }
 
         let menu = NSMenu()
-
-        // Current usage info
-        if let data = service.usageData {
-            let pctStr = "\(Int(data.usagePercentage * 100))%"
-            let usageItem = NSMenuItem(
-                title: "\(data.primaryUsed)/\(data.primaryLimit)  (\(pctStr))",
-                action: nil,
-                keyEquivalent: ""
-            )
-            usageItem.isEnabled = false
-            menu.addItem(usageItem)
-
-            if data.resetDate != nil {
-                let resetItem = NSMenuItem(
-                    title: "Resets in \(data.timeUntilReset)",
-                    action: nil,
-                    keyEquivalent: ""
-                )
-                resetItem.isEnabled = false
-                menu.addItem(resetItem)
-            }
-
-            if data.isStale {
-                let staleItem = NSMenuItem(title: "⚠  Data may be stale", action: nil, keyEquivalent: "")
-                staleItem.isEnabled = false
-                menu.addItem(staleItem)
-            }
-        } else {
-            let noDataItem = NSMenuItem(title: "No data yet", action: nil, keyEquivalent: "")
-            noDataItem.isEnabled = false
-            menu.addItem(noDataItem)
-        }
-
-        menu.addItem(.separator())
 
         // Refresh interval submenu
         let intervalItem = NSMenuItem(title: "Refresh Interval", action: nil, keyEquivalent: "")
@@ -226,6 +168,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshItem.target = self
         menu.addItem(refreshItem)
 
+        let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        loginItem.target = self
+        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        menu.addItem(loginItem)
+
         menu.addItem(.separator())
 
         menu.addItem(NSMenuItem(
@@ -244,7 +191,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshInterval = interval
     }
 
+    @objc private func toggleLaunchAtLogin() {
+        let item = SMAppService.mainApp
+        do { if item.status == .enabled { try item.unregister() } else { try item.register() } }
+        catch { SMAppService.openSystemSettingsLoginItems() }
+    }
+
+    /// Cards for tools that aren't on this Mac stay out of the panel. Codex comes from the other Mac in a two-Mac setup.
+    private func detectTools() {
+        let codexHere = autowake.isLocal
+        DispatchQueue.global(qos: .utility).async {
+            var missing = Set<String>()
+            if Tools.find("claude") == nil { missing.insert("claude") }
+            if codexHere && Tools.find("codex") == nil { missing.insert("codex") }
+            if Tools.find("agy") == nil { missing.formUnion(["ag-gemini", "ag-claude"]) }
+            DispatchQueue.main.async { CardLayout.shared.missing = missing }
+        }
+    }
+
     @objc private func refreshNow() {
+        detectTools()
         autowake.refresh(maxAge: 0)
         service.refresh()
         agy.refresh()
@@ -255,7 +221,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupPopover() {
         let rootView = ContentView()
             .environmentObject(service)
-            .environmentObject(updater)
             .environmentObject(agy)
             .environmentObject(autowake)
             .environmentObject(agySessions)
@@ -306,19 +271,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.updateIcon(data: nil)
                     return
                 }
-                // Detect session reset (pct dropped) → clear history
-                if data.sessionPercentage < (self.usageHistory.last?.pct ?? 0) - 0.01 {
-                    self.usageHistory.removeAll()
-                }
-                // Append current point, keep last 10
-                self.usageHistory.append((date: Date(), pct: data.sessionPercentage))
-                if self.usageHistory.count > 10 { self.usageHistory.removeFirst() }
-
-                // Enrich a local copy — never write back to service.usageData
-                var enriched = data
-                enriched.usageHistory = self.usageHistory
-                self.updateIcon(data: enriched)
-                self.notifications.checkAndNotify(data: enriched)
+                self.updateIcon(data: data)
+                self.notifications.checkAndNotify(data: data)
             }
             .store(in: &cancellables)
 
@@ -337,17 +291,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
-        service.$needsLogin
-            .receive(on: DispatchQueue.main)
-            .filter { $0 }
-            .sink { [weak self] _ in self?.presentLoginWindow() }
-            .store(in: &cancellables)
     }
 
     // MARK: - Startup + refresh timer
 
     private func startApp() {
-        service.initialLoad()
+        if Demo.on { Demo.fill(); return }
+        detectTools()
+        service.refresh()
         agy.refresh()
         autowake.refresh()
         agySessions.refresh()
@@ -369,25 +320,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Update check
-
-    private func scheduleUpdateChecks() {
-        updater.checkForUpdates()
-        updateCheckTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
-            self?.updater.checkForUpdates()
-        }
-    }
-
     // MARK: - Snapshot harness (verification only)
 
-    /// `ClaudeUsageMonitor --snapshot <png>`: waits for data, renders the popover
+    /// `QuotaWindow --snapshot <png>`: waits for data, renders the popover
     /// content and the menu bar title to files, then quits. Lets changes be checked
     /// without clicking the menu bar.
     private func runSnapshotIfRequested() {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count else { return }
         let out = URL(fileURLWithPath: args[i + 1])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (Demo.on ? 1 : 15)) { [weak self] in
             guard let self else { return }
             ContentView.renderWithoutScroll = true
             if let j = args.firstIndex(of: "--expand"), j + 1 < args.count {
@@ -395,7 +337,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             let view = ContentView()
                 .environmentObject(self.service)
-                .environmentObject(self.updater)
                 .environmentObject(self.agy)
                 .environmentObject(self.autowake)
                 .environmentObject(self.agySessions)
@@ -440,25 +381,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             NSApp.terminate(nil)
         }
-    }
-
-    // MARK: - Login window
-
-    private func presentLoginWindow() {
-        if loginWindowController == nil {
-            let controller = LoginWindowController()
-            controller.onLoginSuccess = { [weak self] in
-                DispatchQueue.main.async {
-                    self?.loginWindowController?.close()
-                    self?.loginWindowController = nil
-                    self?.service.needsLogin = false
-                    self?.service.refresh()
-                }
-            }
-            loginWindowController = controller
-        }
-        loginWindowController?.showWindow(nil)
-        loginWindowController?.window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
     }
 }

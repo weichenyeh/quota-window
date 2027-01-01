@@ -44,7 +44,9 @@ struct CardSettings: View {
             }
             Text(n.title).font(.system(size: 12.5, weight: .medium))
             Spacer()
+            if layout.missing.contains(id) { Text("Not installed").font(.system(size: 11)).foregroundStyle(.tertiary) }
             Toggle("", isOn: Binding(get: { layout.isVisible(id) }, set: { layout.setVisible(id, $0) }))
+                .disabled(layout.missing.contains(id))
                 .toggleStyle(.switch).controlSize(.mini).labelsHidden()
                 .help("Hiding a card does not change its daily prewarm")
         }

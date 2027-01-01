@@ -1,6 +1,6 @@
 import Foundation
 
-/// Shares the current Claude and Codex numbers with local tools (the AI assistant home page):
+/// Shares the current Claude and Codex numbers with other local tools:
 /// percent left and reset times only, no account data. ~/.cache/quotawindow/usage.json
 enum UsageExport {
     private static let file = FileManager.default.homeDirectoryForCurrentUser
@@ -18,8 +18,8 @@ enum UsageExport {
     static func write(claude: UsageData?, codex: CodexUsage?) {
         var out: [String: Any] = [:]
         if let c = claude {
-            out["claude"] = entry(fiveUsed: c.sessionPercentage, fiveReset: c.resetDate, weekUsed: c.weeklyPercentage,
-                                  weekReset: c.weeklyResetDate, at: c.lastUpdated)
+            out["claude"] = entry(fiveUsed: c.session, fiveReset: c.sessionReset, weekUsed: c.week,
+                                  weekReset: c.weekReset, at: c.lastUpdated)
         }
         if let c = codex {
             let day = { (t: Double?) in t.map { Date(timeIntervalSince1970: $0) } }

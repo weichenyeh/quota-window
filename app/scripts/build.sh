@@ -17,18 +17,26 @@ BUILD_DIR="$PROJECT_DIR/build"
 DIST_DIR="$PROJECT_DIR/dist"
 
 APP_NAME="QuotaWindow"
-BUNDLE_ID="io.github.weichenyeh.QuotaWindow"
-VERSION="1.5.0"
+BUNDLE_ID="${QW_BUNDLE_ID:-io.github.weichenyeh.QuotaWindow}"
+VERSION="$(cat "$PROJECT_DIR/../VERSION")"   # release.yml checks that the tag matches
 UNIVERSAL=false
+DMG=true
 
 # ── Parse args ────────────────────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
   case $1 in
     --version) VERSION="$2"; shift 2 ;;
     --universal) UNIVERSAL=true; shift ;;
+    --no-dmg) DMG=false; shift ;;
     *) echo "Unknown option: $1"; exit 1 ;;
   esac
 done
+
+# A build that isn't exactly a release says so: 0.9.0-dev.bb1809b
+if ! git -C "$PROJECT_DIR" describe --exact-match --tags --match "v$VERSION" HEAD >/dev/null 2>&1; then
+  COMMIT="$(git -C "$PROJECT_DIR" rev-parse --short HEAD 2>/dev/null || true)"
+  [ -z "$COMMIT" ] || VERSION="$VERSION-dev.$COMMIT"
+fi
 
 SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
 HOST_ARCH="$(uname -m)"   # arm64 or x86_64
@@ -140,12 +148,15 @@ fi
 # Helper scripts the app runs (local, read-only)
 if [ -d "$SOURCE_DIR/Scripts" ]; then
   cp "$SOURCE_DIR/Scripts/"*.py "$APP_BUNDLE/Contents/Resources/"
+  cp "$PROJECT_DIR/../server/codex/codex_autowake.py" "$PROJECT_DIR/../LICENSE" "$APP_BUNDLE/Contents/Resources/"
   echo "✔ Scripts copied"
 fi
 
 # ── Ad-hoc code sign ─────────────────────────────────────────────────────────
 codesign --force --deep --sign - "$APP_BUNDLE"
 echo "✔ Signed (ad-hoc)"
+
+if ! $DMG; then exit 0; fi
 
 # ── Create DMG ────────────────────────────────────────────────────────────────
 mkdir -p "$DIST_DIR"

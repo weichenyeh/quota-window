@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Autowake 統一命令列入口（管理 Mac mini 上的 Claude、Codex、Antigravity 定時喚醒）。
+"""Autowake 統一命令列入口（管理常開 Mac 上的 Claude、Codex、Antigravity 定時喚醒）。
 
-用法：prewarm [服務] [動作] [參數]（MacBook 上的遠端，Mac mini 上同名指令是 server 本身）
+用法：prewarm [服務] [動作] [參數]（工作用 Mac 上的遠端，常開 Mac 上同名指令是 server 本身）
   無參數 / status            一次讀取三個服務的 status --json 並顯示總覽與指令速查
   <claude|codex|agy>         查看單一服務完整詳情（同 <服務> status）
   <claude|codex|agy> time [HH:MM]
@@ -14,16 +14,28 @@
 """
 
 import datetime as dt
+import functools
 import json
 import os
 import re
-import socket
 import subprocess
 import sys
 import unicodedata
 
 
-REMOTE_HOST = os.environ.get("REMOTE_MAC", "my-mac-mini")
+@functools.lru_cache(maxsize=None)
+def server_host():
+    """送出請求的那台 Mac：與選單列 App 讀同一個設定，由 `QW_SERVER=… ./install.sh app` 寫入。"""
+    if os.environ.get("QW_SERVER"):
+        return os.environ["QW_SERVER"]
+    try:
+        proc = subprocess.run(["defaults", "read", "io.github.weichenyeh.QuotaWindow", "serverHost"],
+                              text=True, capture_output=True, timeout=5)
+        return proc.stdout.strip() or "local"
+    except (OSError, subprocess.TimeoutExpired):
+        return "local"
+
+
 SERVICES = ("claude", "codex", "agy")
 TIME_RE = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 CLAUDE_TIMES_RE = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9](,([01][0-9]|2[0-3]):[0-5][0-9])*$")
@@ -44,16 +56,15 @@ OUTCOME_LABELS = {
 }
 
 
-def on_mac_mini():
-    host = socket.gethostname().split(".")[0].lower()
-    return "mac-mini" in host
+def on_server():
+    return server_host() == "local"
 
 
 def run_remote(shell_cmd, capture=False):
-    if on_mac_mini():
+    if on_server():
         argv = ["/bin/zsh", "-c", shell_cmd]
     else:
-        argv = ["ssh", "-o", "ConnectTimeout=5", REMOTE_HOST, shell_cmd]
+        argv = ["ssh", "-o", "ConnectTimeout=5", server_host(), shell_cmd]
     if capture:
         return subprocess.run(argv, text=True, capture_output=True, timeout=20,
                               stdin=subprocess.DEVNULL)
@@ -115,7 +126,7 @@ def fetch_all_json():
     try:
         proc = run_remote(combined, capture=True)
     except subprocess.TimeoutExpired:
-        return None, "連線逾時（" + REMOTE_HOST + "）"
+        return None, "連線逾時（" + server_host() + "）"
     except OSError as exc:
         return None, "無法執行：" + str(exc)
 
@@ -173,7 +184,7 @@ def print_help():
     print("  codex    status | time [平日HH:MM [週末HH:MM]] | on | off | now | once HH:MM | quota")
     print("  agy      status | time [平日HH:MM [週末HH:MM]] | on | off | now [gemini|claude] | daily|weekly <gemini|claude> on|off | once HH:MM | ping | history [--days N]")
     print("")
-    print("進階操作（更改 Kuma Push URL、看完整 log）：ssh mac-mini")
+    print("進階操作（更改 Kuma Push URL、看完整 log）：ssh " + server_host())
 
 
 def show_overview(as_json=False):
@@ -185,7 +196,7 @@ def show_overview(as_json=False):
         print(json.dumps(results, ensure_ascii=False, indent=2))
         return 0
 
-    host_label = "本機" if on_mac_mini() else "mac-mini"
+    host_label = "本機" if on_server() else server_host()
     print(f"=== Autowake 總覽（{host_label}）===\n")
 
     headers = ["服務", "每日排程", "排程狀態", "上次每日", "結果", "Kuma", "單次測試"]
@@ -306,7 +317,7 @@ def normalize_agy_group(name):
 
 
 def dispatch_prewarm(svc, action, extra):
-    """Claude 與 Antigravity 的開關與排程交給 Mac mini 上的 prewarm（平日／週末分開）。
+    """Claude 與 Antigravity 的開關與排程交給常開 Mac 上的 prewarm（平日／週末分開）。
     舊的 schedule.sh、toggle.sh on、sync.sh 會把排程改回每天同一時間，所以不再從這裡呼叫。"""
     target = "antigravity" if svc == "agy" else svc
     if action in ("on", "off"):
@@ -354,13 +365,13 @@ def dispatch_service(svc, rest):
             return 0
         if action == "status":
             if extra == ["--json"]:
-                return run_remote("cd ~/Developer/claude-autowake && ./status.sh --json").returncode
+                return run_remote("~/.claude-autowake/bin/status.sh --json").returncode
             if extra:
                 print("prewarm claude: status 不接受額外參數", file=sys.stderr)
                 return 2
-            return run_remote("cd ~/Developer/claude-autowake && ./status.sh").returncode
+            return run_remote("~/.claude-autowake/bin/status.sh").returncode
         if action == "once":
-            print("prewarm claude: 不支援 once；單次測試請在 Mac mini 執行 launchctl kickstart -p gui/$(id -u)/com.autowake.ping", file=sys.stderr)
+            print("prewarm claude: 不支援 once；單次測試請在常開 Mac 執行 launchctl kickstart -p gui/$(id -u)/com.autowake.ping", file=sys.stderr)
             return 2
         print(f"prewarm claude: 不認得的動作 '{action}'（支援：status | time | on | off | now）", file=sys.stderr)
         return 2

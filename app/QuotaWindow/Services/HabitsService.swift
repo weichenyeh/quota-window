@@ -33,6 +33,7 @@ final class HabitsService: ObservableObject {
     private var running = false
 
     func refresh(maxAge: TimeInterval = 3600) {
+        guard !Demo.on else { return }
         load()
         let age = generatedAt.map { Date().timeIntervalSince($0) } ?? .infinity
         guard age > maxAge, !running,
