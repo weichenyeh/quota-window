@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — not released yet
+## 0.2.0 — 2027-01-01
 
 - **Prewarm works with one Mac.** `./install.sh prewarm` sends the messages from the Mac you use. It asks for no password, doesn't keep the Mac awake, and sends nothing until you set a time. A time missed while the Mac was asleep is sent on waking.
 - **Uninstalling removes it all**, schedules, settings and logs included, when prewarm runs on the same Mac.
