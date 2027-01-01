@@ -181,6 +181,9 @@ struct ContentView: View {
             rooms.append(PoolRoom(icon: "claude", name: "",
                                   left: Int(((1 - max(d.session ?? 0, d.week ?? 0)) * 100).rounded())))
         }
+        if id != "codex", let u = autowake.codex, u.error == nil, !u.stale, let week = u.weeklyUsedPercent, week < 100 {
+            rooms.append(PoolRoom(icon: "codex", name: "", left: Int((100 - max(u.usedPercent ?? 0, week)).rounded())))
+        }
         for (pid, raw, name) in [("ag-gemini", "Gemini Models", "Gemini"), ("ag-claude", "Claude and GPT models", "Claude")] where pid != id {
             if let g = agy.usage?.group(named: raw), !g.weekUsedUp {
                 let used = max(g.fiveHour?.used ?? 0, g.weekly?.used ?? 0)
@@ -264,11 +267,11 @@ struct ContentView: View {
             loadingOrError: agy.errorMessage,
             sessionUsed: g?.fiveHour?.used,
             sessionReset: g?.fiveHour?.resetDate,
-            sessionResetText: g?.fiveHour?.sessionResetLabel,
+            sessionResetText: g?.fiveHour?.resetLabel,
             sessionDetail: [g.flatMap { resetDetail($0.fiveHour?.resetDate) }, opener?.help].compactMap { $0 }.joined(separator: "\n"),
             weeklyUsed: g?.weekly?.used,
             weeklyReset: g?.weekly?.resetDate,
-            weeklyResetText: g?.weekly?.weeklyResetLabel,
+            weeklyResetText: g?.weekly?.resetLabel,
             weeklyDetail: g.flatMap { resetDetail($0.weekly?.resetDate) },
             dailyEnabled: flags?.daily ?? false,
             weeklyEnabled: showWeeklySwitch ? (flags?.weekly ?? false) : nil,

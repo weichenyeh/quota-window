@@ -29,6 +29,19 @@ cd quota-window
 
 The installer builds the app on your Mac, puts it in Applications and opens it. `./install.sh --check` previews the changes.
 
+### One Mac or two
+
+**One Mac is enough to see your quota.** A second one is only for [prewarm](#prewarm), which needs a Mac that stays on.
+
+| You want to | Macs | Run |
+|---|---|---|
+| See your quota | The one you use | `./install.sh` |
+| See it, and prewarm on a schedule | The one that stays on | `./install.sh server` |
+| | The one you use, afterwards | `QW_SERVER=my-mac-mini ./install.sh app` |
+
+Replace `my-mac-mini` with the name you use for SSH. Afterwards each card has a clock button with the next prewarm time. Open the card to change the times; the other Mac sends the messages.
+What both Macs need first is in [Set up prewarm](docs/two-macs.md).
+
 <details>
 <summary>Try it with sample data (no account needed)</summary>
 
@@ -47,9 +60,9 @@ Click the menu bar item to open the panel. Each quota has one card.
 
 | No. | Item | Shows |
 |:-:|---|---|
-| 1 | Session | The five-hour quota and time to reset; "Not started" means no window is running |
+| 1 | Session | The five-hour quota, when it resets and how long that is from now; "Not started" means no window is running |
 | 2 | Dot | When this window started |
-| 3 | Week | The weekly quota and its reset time |
+| 3 | Week | The weekly quota, written the same way |
 | 4 | Arrow | More detail, including usage over the last seven days |
 | 5 | Refresh | Updates now; otherwise every two minutes |
 | 6 | Cards | Order, visibility and the app version |
@@ -64,7 +77,7 @@ Click the menu bar item to open the panel. Each quota has one card.
 
 ![With and without prewarm, for a window that lasts 2.5 hours of work](docs/images/prewarm.en.svg)
 
-The example assumes one window lasts 2.5 hours of work. Prewarm uses a little quota and adds none. It currently needs a Mac that stays on: see [Set up prewarm](docs/two-macs.md).
+The example assumes one window lasts 2.5 hours of work. Prewarm uses a little quota and adds none. It currently needs a second Mac that stays on: see [One Mac or two](#one-mac-or-two).
 
 ## How it works
 

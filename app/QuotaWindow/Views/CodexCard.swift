@@ -39,12 +39,14 @@ struct CodexCard: View {
             id: "codex", title: "Codex", leadIcon: "codex", accent: .teal,
             serviceKey: "codex", hasData: error == nil && u != nil, loadingOrError: error,
             sessionUsed: session == nil ? nil : u?.usedPercent.map { $0 / 100 },
-            sessionReset: session, sessionResetText: session.map { "Resets " + PoolFormatting.timeOrWeekday($0) },
-            sessionDetail: session?.formatted(),
+            sessionReset: session, sessionResetText: ResetText.label(session),
+            sessionDetail: session.map { "Reset: " + PoolFormatting.shortDate($0) },
             weeklyUsed: week == nil ? nil : u?.weeklyUsedPercent.map { $0 / 100 },
-            weeklyReset: week, weeklyResetText: week.map { "Resets " + PoolFormatting.timeOrWeekday($0) },
-            weeklyDetail: week?.formatted(), dailyEnabled: aw?.enabled ?? false,
-            openerText: u?.currentMatch == true ? "▲ " + clock((u?.after ?? 0) - 18000) : nil,
+            weeklyReset: week, weeklyResetText: ResetText.label(week),
+            weeklyDetail: week.map { "Reset: " + PoolFormatting.shortDate($0) }, dailyEnabled: aw?.enabled ?? false,
+            // An idle account reports a reset that keeps moving, so an unused window has no start.
+            openerText: session.flatMap { s in (u?.usedPercent ?? 0) > 0
+                ? (u?.currentMatch == true ? "▲ " : "● ") + PoolFormatting.hhmm(s.addingTimeInterval(-5 * 3600)) : nil },
             autowake: aw)
     }
 

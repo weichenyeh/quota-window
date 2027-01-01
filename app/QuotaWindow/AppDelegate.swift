@@ -117,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Hover text: what each number in the menu bar means, in full.
     private func menuBarTooltip(claude data: UsageData?) -> String {
         func line(_ name: String, _ session: Double, _ reset: String?, _ weekly: Double) -> String {
-            "\(name) — session \(Int((session * 100).rounded()))%" + (reset.map { " (\($0.lowercased()))" } ?? "")
+            "\(name) — session \(Int((session * 100).rounded()))%" + (reset.map { " (\($0))" } ?? "")
                 + " · weekly \(Int((weekly * 100).rounded()))%"
         }
         var lines: [String] = CardLayout.shared.visible.compactMap { id in
@@ -125,10 +125,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "claude":
                 return data.map { line("Claude", $0.session ?? 0, $0.sessionResetLabel, $0.week ?? 0) }
             case "codex":
-                return "Codex — session " + codexItem.text + (autowake.isLocal ? "" : " · " + autowake.host)
+                guard let u = autowake.codex, !u.stale, u.error == nil, let five = u.usedPercent, let reset = u.resetsAt else { return "Codex — no current data" }
+                return line("Codex", five / 100, ResetText.label(Date(timeIntervalSince1970: reset)), (u.weeklyUsedPercent ?? 0) / 100)
             default:
                 return agy.usage?.group(named: id == "ag-gemini" ? "Gemini Models" : "Claude and GPT models").map {
-                    line("Antigravity \($0.name)", $0.fiveHour?.used ?? 0, $0.fiveHour?.sessionResetLabel, $0.weekly?.used ?? 0)
+                    line("Antigravity \($0.name)", $0.fiveHour?.used ?? 0, $0.fiveHour?.resetLabel, $0.weekly?.used ?? 0)
                 }
             }
         }

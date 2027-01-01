@@ -30,7 +30,7 @@ func draw(_ from: String, _ to: String, _ marks: [(Int, CGFloat, CGFloat)]) {
     try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: to))
 }
 let d = CommandLine.arguments[1], out = "docs/images/"
-draw(d + "/panel.png", out + "panel.png", [(1, 196, 109), (2, 240, 109), (3, 184, 140), (4, 118, 82), (5, 329, 541), (6, 355, 541)])
+draw(d + "/panel.png", out + "panel.png", [(1, 212, 109), (2, 240, 109), (3, 222, 140), (4, 118, 82), (5, 329, 541), (6, 355, 541)])
 draw(d + "/schedule.png", out + "schedule.png", [(1, 258, 81), (2, 168, 193), (3, 230, 193), (4, 318, 462)])
 draw(d + "/cards.png", out + "cards.png", [])
 draw(d + "/signed-out.png", out + "signed-out.png", [])

@@ -9,25 +9,7 @@ struct AntigravityWindow {
     var used: Double { max(0, min(1, 1 - remaining)) }
     var isActive: Bool { resetDate != nil }
 
-    // Same wording as UsageData.sessionResetLabel / weeklyResetLabel so both cards read alike.
-    var sessionResetLabel: String? {
-        guard let date = resetDate else { return "Not started" }
-        let secs = date.timeIntervalSince(Date())
-        guard secs > 60 else { return nil }
-        let totalMins = Int(secs / 60)
-        let h = totalMins / 60
-        let m = totalMins % 60
-        if h > 0 { return "Resets in \(h) hr \(m) min" }
-        return "Resets in \(m) min"
-    }
-
-    var weeklyResetLabel: String? {
-        guard let date = resetDate else { return "Not started" }
-        let f = DateFormatter()
-        f.dateFormat = "EEE HH:mm"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return "Resets \(f.string(from: date))"
-    }
+    var resetLabel: String { ResetText.label(resetDate) ?? "Not started" }
 }
 
 /// A model group in Antigravity (quotas are counted per group).

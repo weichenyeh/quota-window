@@ -21,6 +21,15 @@ expect(idle.week == 1 && idle.weekReset == at("2027-01-01T15:30:00-05:00"), "tim
 expect(idle.sonnet == 0.07 && idle.sonnetReset == at("2027-01-02T09:00:00Z"), "Sonnet")
 let eve = ClaudeUsageText.parse("Current week (all models): 5% used · resets Jan 3 at 12am (UTC)", now: at("2026-12-31T20:00:00Z"))!
 expect(eve.session == nil && eve.weekReset == at("2027-01-03T00:00:00Z"), "reset in the next year")
+// One wording for every card. Noon Friday in the Mac's own time zone; a reset on the same weekday is a week ahead.
+var day = DateComponents(); day.year = 2027; day.month = 1; day.day = 1; day.hour = 12
+let noon = Calendar.current.date(from: day)!
+func after(_ h: Double) -> String { ResetText.label(noon.addingTimeInterval(h * 3600), now: noon)! }
+expect(after(1.7) == "Resets 13:42 · 1h 42m", "today: " + after(1.7))
+expect(after(0.25) == "Resets 12:15 · 15m" && after(0.005) == "Resets 12:00 · now", "under an hour")
+expect(after(13) == "Resets Sat 01:00 · 13h 0m", "after midnight: " + after(13))
+expect(after(165) == "Resets Fri 09:00 · 6d 21h", "same weekday, next week: " + after(165))
+expect(ResetText.label(nil) == nil, "not started")
 print("OK")
 S
 swiftc -o "$D/t" app/QuotaWindow/Models/UsageData.swift app/QuotaWindow/Models/ClaudeUsageText.swift "$D/main.swift" && "$D/t"

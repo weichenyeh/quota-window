@@ -50,8 +50,8 @@ struct QuotaPool: Identifiable {
 /// Another pool that still has quota, drawn with its own logo so "Claude" (subscription)
 /// and "Antigravity › Claude" never read alike.
 struct PoolRoom: Hashable {
-    var icon: String      // "claude" or "antigravity"
-    var name: String      // "" for the Claude subscription, "Gemini" / "Claude" inside Antigravity
+    var icon: String      // "claude", "codex" or "antigravity"
+    var name: String      // "" for the Claude subscription and Codex, "Gemini" / "Claude" inside Antigravity
     var left: Int         // percent left
 }
 
@@ -163,7 +163,8 @@ struct PoolCard<ExpandedContent: View>: View {
     @ViewBuilder private var scheduleChips: some View {
             switchChip(
                 // Off shows no time: a greyed-out time still reads as "set for 17:00".
-                label: pool.autowake == nil ? "–" : pool.dailyEnabled ? "Daily" + (pool.nextSend.map { " " + PoolFormatting.timeOrWeekday($0) } ?? "") : "Off",
+                // No "Daily" in front: with the weekday it left no room for "Antigravity › Claude".
+                label: pool.autowake == nil ? "–" : pool.dailyEnabled ? pool.nextSend.map { PoolFormatting.timeOrWeekday($0) } ?? "On" : "Off",
                 symbol: "clock",
                 on: pool.dailyEnabled,
                 helpText: dailyHelp
@@ -219,7 +220,7 @@ struct PoolCard<ExpandedContent: View>: View {
             HStack(spacing: 5) {
                 Image(systemName: "hourglass")
                     .font(.system(size: 10.5))
-                Text("Week used up" + (pool.weeklyReset.map { " · back \(Calendar.current.isDateInToday($0) ? PoolFormatting.hhmm($0) : PoolFormatting.weekdayTime($0))" } ?? ""))
+                Text("Week used up" + (pool.weeklyReset.map { " · resets " + ResetText.when($0) } ?? ""))
                     .font(.system(size: 11.5, weight: .medium))
             }
             .foregroundStyle(.secondary)
@@ -231,7 +232,7 @@ struct PoolCard<ExpandedContent: View>: View {
                             if let img = ProviderIcon.brand(r.icon) {
                                 Image(nsImage: img).resizable().interpolation(.high).frame(width: 11, height: 11)
                             }
-                            Text((r.name.isEmpty ? "" : r.name + " ") + "\(r.left)%")
+                            Text((r.name.isEmpty ? "" : r.name + " ") + "\(r.left)% left")
                         }
                     }
                 }

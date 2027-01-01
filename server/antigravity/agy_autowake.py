@@ -1052,7 +1052,7 @@ def install(new_time=None):
     _bootstrap_agent(PLIST, LABEL, config)
     if new_time is not None:
         update_config(daily_time=chosen)
-    print("已安裝每日 " + chosen + " 排程：" + str(PLIST))
+    print(("已安裝排程，沿用原本的平日與週末時間：" if keep else "已安裝每日 " + chosen + " 排程：") + str(PLIST))
 
     watch_config = {
         "Label": WATCH_LABEL,
