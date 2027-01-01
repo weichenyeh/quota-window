@@ -1,11 +1,12 @@
 # Changelog
 
-## 0.1.1 — not released yet
+## 0.1.1 — 2027-01-01
 
 - **Every reset reads the same**: the time, then what is left, such as "Resets Fri 09:12 · 6d 11h". Claude and Antigravity used to count down while Codex showed the time, and a weekday alone could mean today or next week.
 - **"Still available" includes Codex**, and says "% left" because every other number is the share used.
 - **Codex shows when its window started**, as the other cards do, and its tooltip has the same details.
 - **The prewarm button shows only the time**, so "Antigravity › Claude" is no longer cut off at weekends.
+- **Your AI tool can install it**: the README has a text to paste into Claude Code, Codex or Antigravity.
 - **The README says what one Mac and two Macs each need.**
 - Installing on the always-on Mac no longer names the wrong time for Antigravity. The schedule itself was right.
 

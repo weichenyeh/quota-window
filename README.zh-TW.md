@@ -18,7 +18,7 @@
 ## 安裝
 
 **系統需求**：macOS 13 以上，並已安裝及登入至少一項工具：
-[Claude Code](https://code.claude.com/docs/en/setup)、[Codex CLI](https://developers.openai.com/codex/cli/) 或 Antigravity CLI。
+[Claude Code](https://code.claude.com/docs/en/setup)、[Codex CLI](https://developers.openai.com/codex/cli/) 或 Antigravity CLI。Codex、ChatGPT 或 Gemini 桌面 App 內附的版本亦可。
 
 ```bash
 xcode-select --install        # Apple 編譯工具，已安裝者略過
@@ -28,6 +28,19 @@ cd quota-window
 ```
 
 安裝程式於本機完成編譯，存入「應用程式」後啟動。執行 `./install.sh --check` 可預覽將進行的變更。
+
+### 由 AI 工具代為安裝
+
+將下列文字貼至 Mac 上的 Claude Code、Codex CLI 或 Antigravity CLI。網頁版聊天無法在電腦上執行指令，因此不適用。
+
+```text
+請從 https://github.com/weichenyeh/quota-window 將 QuotaWindow 安裝到這台 Mac。
+先下載到一個可以長期保留的資料夾，並先讀完其中的 README.zh-TW.md。
+執行 ./install.sh --check 並讓我看結果，沒有問題再執行 ./install.sh。
+需要我輸入密碼、同意或登入時，請停下來告訴我。
+```
+
+執行指令之前，AI 工具會先徵求同意。若缺少 Apple 編譯工具，macOS 會開啟視窗，須由本人確認。
 
 ### 一台或兩台 Mac
 

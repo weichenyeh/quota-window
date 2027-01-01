@@ -18,7 +18,7 @@ English · [繁體中文](README.zh-TW.md)
 ## Install
 
 **Requirements**: macOS 13 or later, and at least one tool installed and signed in:
-[Claude Code](https://code.claude.com/docs/en/setup), [Codex CLI](https://developers.openai.com/codex/cli/) or Antigravity CLI.
+[Claude Code](https://code.claude.com/docs/en/setup), [Codex CLI](https://developers.openai.com/codex/cli/) or Antigravity CLI. The copy inside the Codex, ChatGPT or Gemini desktop app counts too.
 
 ```bash
 xcode-select --install        # Apple's build tools; skip if installed
@@ -28,6 +28,19 @@ cd quota-window
 ```
 
 The installer builds the app on your Mac, puts it in Applications and opens it. `./install.sh --check` previews the changes.
+
+### Or let your AI tool install it
+
+Paste this into Claude Code, Codex CLI or Antigravity CLI on your Mac. A chat website can't do it, because it can't run commands on your computer.
+
+```text
+Install QuotaWindow on this Mac from https://github.com/weichenyeh/quota-window
+Clone it into a folder I can keep, and read README.md in that folder before anything else.
+Run ./install.sh --check and show me the result. If it looks right, run ./install.sh.
+Stop and tell me when something needs my password, my approval or a sign-in.
+```
+
+It will ask before it runs commands. If Apple's build tools are missing, macOS opens a window that you have to confirm yourself.
 
 ### One Mac or two
 
