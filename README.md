@@ -2,16 +2,16 @@
 
 English · [繁體中文](README.zh-TW.md)
 
-**Your remaining Claude Code, Codex and Antigravity quota, side by side in the Mac menu bar.**
+**Your Claude Code, Codex and Antigravity quota in the Mac menu bar, and prewarm to make it reset while you work.**
 
-![The menu bar shows the share used for each service; the panel shows every quota with its reset time](docs/images/hero.png)
+![The menu bar shows the share used for each service; the panel shows every quota with its reset time. With prewarm the same afternoon has 3.5 hours of work instead of 2.5](docs/images/hero.png)
 
 | | Feature | What it means |
 |:-:|---|---|
 | ![](docs/icons/gauge.svg) | **One view** | Five-hour and weekly quotas with reset times, for all three services |
+| ![](docs/icons/send.svg) | **[Prewarm](#prewarm)** (optional) | One short message before work starts the five-hour window early, so it resets while you are working |
 | ![](docs/icons/shield.svg) | **No credentials** | Each service's official tool does the query; there is nothing to sign in to |
 | ![](docs/icons/chart.svg) | **No quota used** | A query sends no message and starts no five-hour window |
-| ![](docs/icons/send.svg) | **Prewarm** (optional) | Starts the window before work, so it resets while you are working |
 
 > **Preview release.** Settings and screens may still change before 1.0 ([what a number promises](RELEASING.md#what-a-number-promises)). Verified on Apple silicon with macOS 26. macOS 13 to 15 and Intel Macs are not verified yet.
 

@@ -2,16 +2,16 @@
 
 [English](README.md) · 繁體中文
 
-**於 Mac 選單列並列顯示 Claude Code、Codex 與 Antigravity 的剩餘額度。**
+**於 Mac 選單列查看 Claude Code、Codex 與 Antigravity 的額度，並以預熱讓額度在工作期間重置。**
 
-![選單列顯示各服務的已用比例，面板列出每份額度與重置時間](docs/images/hero.png)
+![選單列顯示各服務的已用比例，面板列出每份額度與重置時間。使用預熱時，同一個下午可工作 3.5 小時，未使用時為 2.5 小時](docs/images/hero.png)
 
 | | 特點 | 說明 |
 |:-:|---|---|
 | ![](docs/icons/gauge.svg) | **集中檢視** | 三項服務的五小時與每週額度、重置時間，一次呈現 |
+| ![](docs/icons/send.svg) | **[預熱](#預熱)**（選用） | 於工作前送出一則簡短訊息，提前啟動五小時計時，使額度在工作期間重置 |
 | ![](docs/icons/shield.svg) | **不保存憑證** | 由各服務的官方工具查詢，不要求另行登入 |
 | ![](docs/icons/chart.svg) | **不消耗額度** | 查詢不送出訊息，亦不啟動五小時計時 |
-| ![](docs/icons/send.svg) | **預熱**（選用） | 於工作前啟動計時，使額度在工作期間重置 |
 
 > **預覽版本。** 1.0 之前，設定與介面仍可能改變（[版號的意義](RELEASING.md#what-a-number-promises)，英文）。已於 Apple 晶片、macOS 26 驗證；macOS 13 至 15 及 Intel 機型尚未驗證。
 
