@@ -4,7 +4,7 @@ English · [繁體中文](README.zh-TW.md)
 
 **Your remaining Claude Code, Codex and Antigravity quota, side by side in the Mac menu bar.**
 
-![The menu bar item shows the share used for each service](docs/images/menu-bar.png)
+![The menu bar shows the share used for each service; the panel shows every quota with its reset time](docs/images/hero.png)
 
 | | Feature | What it means |
 |:-:|---|---|
@@ -44,16 +44,15 @@ It will ask before it runs commands. If Apple's build tools are missing, macOS o
 
 ### One Mac or two
 
-**One Mac is enough to see your quota.** A second one is only for [prewarm](#prewarm), which needs a Mac that stays on.
+**One Mac does everything.** A second one only makes [prewarm](#prewarm) punctual while the Mac you use is asleep.
 
-| You want to | Macs | Run |
+| You want | Run | Prewarm is sent |
 |---|---|---|
-| See your quota | The one you use | `./install.sh` |
-| See it, and prewarm on a schedule | The one that stays on | `./install.sh server` |
-| | The one you use, afterwards | `QW_SERVER=my-mac-mini ./install.sh app` |
+| Your quota | `./install.sh` | Never |
+| Your quota and prewarm, on one Mac | `./install.sh prewarm` | On time when the Mac is awake; on waking when it was asleep |
+| The same, with a second Mac that stays on | `./install.sh server` there, then `QW_SERVER=<its SSH name> ./install.sh app` here | On time, even with your Mac closed |
 
-Replace `my-mac-mini` with the name you use for SSH. Afterwards each card has a clock button with the next prewarm time. Open the card to change the times; the other Mac sends the messages.
-What both Macs need first is in [Set up prewarm](docs/two-macs.md).
+With prewarm, each card has a clock button. Open the card and set the times; nothing is sent before you do. For two Macs, read [Prewarm with two Macs](docs/two-macs.md) first.
 
 <details>
 <summary>Try it with sample data (no account needed)</summary>
@@ -90,7 +89,7 @@ Click the menu bar item to open the panel. Each quota has one card.
 
 ![With and without prewarm, for a window that lasts 2.5 hours of work](docs/images/prewarm.en.svg)
 
-The example assumes one window lasts 2.5 hours of work. Prewarm uses a little quota and adds none. It currently needs a second Mac that stays on: see [One Mac or two](#one-mac-or-two).
+The example assumes one window lasts 2.5 hours of work. Prewarm uses a little quota and adds none. To set it up, see [One Mac or two](#one-mac-or-two).
 
 ## How it works
 
@@ -104,7 +103,7 @@ The example assumes one window lasts 2.5 hours of work. Prewarm uses a little qu
 | Seven-day summary | Claude Code and Antigravity conversation logs on this Mac | `~/.cache/quotawindow/habits.json`: usage, project names, the opening words of some conversations | Nothing |
 | Official tools | Their own sign-in and settings | Their own files | Their own provider |
 
-No administrator password, Full Disk Access, Accessibility permission or background job is needed. macOS asks about notifications the first time Claude's session passes 75%.
+No administrator password, Full Disk Access, Accessibility permission or background job is needed. Prewarm, if you install it, adds schedules to `~/Library/LaunchAgents`. macOS asks about notifications the first time Claude's session passes 75%.
 
 ### How installed tools are found
 
@@ -153,13 +152,13 @@ Your home folder and email addresses are replaced, and nothing is sent anywhere.
 - **Where it comes from.** It started from Dan Butuc's [Claude Usage Monitor](https://github.com/theDanButuc/Claude-Usage-Monitor), as of April 2026; that history is kept here. Codex, Antigravity and prewarm were added from December 2026. Since 0.1.0 the official tools do every query.
 - **How a version is checked.** Each change runs the tests on GitHub. Before a release, a Mac that has never been used (a virtual machine) goes through install, update and removal. See [Releasing](RELEASING.md).
 - **How it is maintained.** One person uses it every day and fixes it in spare time. [Commits](https://github.com/weichenyeh/quota-window/commits/main) show what is being worked on, and the [changelog](CHANGELOG.md) what changed.
-- **What comes next.** Prewarm with a single Mac, then checks on macOS 13 to 15. The [conditions for 1.0](RELEASING.md#what-a-number-promises) are listed.
+- **What comes next.** Checks on macOS 13 to 15. The [conditions for 1.0](RELEASING.md#what-a-number-promises) are listed.
 
 ## Documents
 
 | | Document | Contents |
 |:-:|---|---|
-| ![](docs/icons/server.svg) | [Set up prewarm](docs/two-macs.md) | Prewarm on a schedule with an always-on Mac |
+| ![](docs/icons/server.svg) | [Prewarm with two Macs](docs/two-macs.md) | Prewarm on time with a second Mac that stays on |
 | ![](docs/icons/file.svg) | [Changelog](CHANGELOG.md) | What changed in each version |
 | ![](docs/icons/shield.svg) | [Security](SECURITY.md) | Credentials, and how to report a problem |
 | ![](docs/icons/reset.svg) | [Releasing](RELEASING.md) | How a version is tested and published |

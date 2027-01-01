@@ -2,11 +2,12 @@
 # install.sh — install QuotaWindow on this Mac.
 #
 #   ./install.sh              see quota on this Mac: builds the menu bar app, nothing else
+#   ./install.sh prewarm      the same, and send prewarm messages from this Mac at times you set
 #   ./install.sh --check      say what an install would need and change, then stop
 #   ./install.sh --report     print what a problem report needs: versions, and whether each quota can be read
 #   ./install.sh uninstall    remove the app, its settings and its cache
 #
-# Two Macs, with an always-on one sending prewarm requests (docs/two-macs.md):
+# Two Macs, with an always-on one sending prewarm messages (docs/two-macs.md):
 #   ./install.sh server                    on the always-on Mac
 #   QW_SERVER=<ssh host> ./install.sh app  on the Mac you work on
 #
@@ -39,8 +40,8 @@ find_tool() {  # the same order as the app (app/QuotaWindow/Services/Tools.swift
 }
 
 case "$ROLE" in
-  mac|app|server|uninstall|--check|--report) ;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  mac|prewarm|app|server|uninstall|--check|--report) ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 
 if [ "$ROLE" = --report ]; then
@@ -65,7 +66,21 @@ fi
 CONFIGURED="$(defaults read "$DOMAIN" serverHost 2>/dev/null || true)"
 SERVER="${QW_SERVER:-$CONFIGURED}"
 
+HAS="$(cat "$STATE/role" 2>/dev/null || true)"
+LABELS="com.autowake.ping com.yeh.codex-autowake com.yeh.agy-autowake com.yeh.agy-autowake.watch com.yeh.agy-autowake.watch-at com.yeh.prewarm.check"
+# An update keeps what is there: plain ./install.sh on a Mac with prewarm updates both parts.
+if [ "$ROLE" = mac ] && [ "$HAS" = both ]; then ROLE=prewarm; fi
+
 if [ "$ROLE" = uninstall ]; then
+  if [ "$HAS" = both ]; then
+    for name in $LABELS; do
+      launchctl bootout "gui/$(id -u)/$name" 2>/dev/null || true
+      rm -f "$HOME/Library/LaunchAgents/$name.plist"
+    done
+    rm -rf "$HOME/.claude-autowake" "$HOME/.codex-autowake" "$HOME/.agy-autowake"
+    if [ "$(readlink "$BIN/prewarm" 2>/dev/null)" = "$STATE/prewarm.py" ]; then rm "$BIN/prewarm"; fi
+    say "Removed the prewarm schedules, their settings and logs"
+  fi
   if [ -f "$HOME/Library/LaunchAgents/com.autowake.ping.plist" ] || [ -f "$HOME/Library/LaunchAgents/com.yeh.codex-autowake.plist" ] \
      || [ -f "$HOME/Library/LaunchAgents/com.yeh.agy-autowake.plist" ]; then
     fail "this Mac sends prewarm requests. Remove the schedules first: docs/two-macs.md#remove-the-server"
@@ -94,9 +109,14 @@ fi
 if [ "$ROLE" = app ] && { [ -z "$SERVER" ] || [ "$SERVER" = local ]; }; then
   fail "name the always-on Mac: QW_SERVER=<ssh host> ./install.sh app"
 fi
-if { [ "$ROLE" = mac ] || [ "$ROLE" = --check ]; } && [ -n "$CONFIGURED" ] && [ "$CONFIGURED" != local ]; then
+if { [ "$ROLE" = mac ] || [ "$ROLE" = prewarm ] || [ "$ROLE" = --check ]; } && [ -n "$CONFIGURED" ] && [ "$CONFIGURED" != local ]; then
   fail "this Mac uses prewarm on $CONFIGURED. Update it with: ./install.sh app
 To use this Mac alone instead, first run: defaults delete $DOMAIN serverHost"
+fi
+if [ "$ROLE" = prewarm ] && [ "$HAS" != both ]; then
+  for name in $LABELS; do
+    [ ! -f "$HOME/Library/LaunchAgents/$name.plist" ] || fail "this Mac already sends prewarm messages as the always-on Mac. Update it with: ./install.sh server"
+  done
 fi
 if [ "$ROLE" = --check ]; then
   say; say "./install.sh would:"
@@ -104,6 +124,7 @@ if [ "$ROLE" = --check ]; then
   say "  put it in $APP$([ ! -d "$APP" ] || printf ' (the current one moves to %s/backup)' "$STATE")"
   say "  open it"
   say "It adds no login item, no background job and no terminal command, and sends no request to a model."
+  say "./install.sh prewarm would also add schedules to ~/Library/LaunchAgents. They send nothing until you set a time."
   exit 0
 fi
 
@@ -165,6 +186,42 @@ if [ "$ROLE" = app ]; then
   echo app > "$STATE/role"
   say "▸ prewarm command → $BIN/prewarm (keep this folder: the command runs from it)"
 fi
+
+# ── Prewarm from this same Mac ────────────────────────────────────────────
+# A Mac someone works on: no password, no keeping it awake, and everything off until a time is set in the app.
+if [ "$ROLE" = prewarm ]; then
+  real() { [ -z "$1" ] || printf '%s/%s' "$(cd "$(dirname "$1")" && pwd -P)" "$(basename "$1")"; }   # fnm gives each shell a temporary folder
+  CLAUDE="$(real "$CLAUDE")"; CODEX="$(real "$CODEX")"; AGY="$(real "$AGY")"
+  mkdir -p "$STATE" "$BIN"; echo both > "$STATE/role"   # first, so that uninstall can clean up after a failure
+  /usr/bin/python3 -I -c 'import json,sys; json.dump({n: p for n, p in zip(("claude","codex","agy"), sys.argv[2:]) if p}, open(sys.argv[1], "w"))' \
+    "$STATE/tools.json" "$CLAUDE" "$CODEX" "$AGY"
+  install -m 755 "$REPO/server/prewarm.py" "$STATE/prewarm.py"
+  ln -sf "$STATE/prewarm.py" "$BIN/prewarm"
+  LOG="$(mktemp)"
+  {
+    if [ -n "$CLAUDE" ]; then
+      C="$HOME/.claude-autowake"; mkdir -p "$C/bin"; chmod 700 "$C"
+      [ -f "$C/local.env" ] || printf 'ENABLED=false\n' > "$C/local.env"
+      { grep -v '^CLAUDE_BIN=' "$C/local.env" || true; printf 'CLAUDE_BIN=%s\n' "$CLAUDE"; } > "$C/local.env.new"
+      chmod 600 "$C/local.env.new"; mv "$C/local.env.new" "$C/local.env"
+      for f in autowake.sh config.sh status.sh; do install -m 755 "$REPO/server/claude/$f" "$C/bin/$f"; done
+      [ -f "$HOME/Library/LaunchAgents/com.autowake.ping.plist" ] || (cd "$REPO/server/claude" && AUTOWAKE_SKIP_PMSET=1 AUTOWAKE_WORK_MAC=1 ./sync.sh)
+    fi
+    if [ -n "$CODEX" ]; then
+      mkdir -p -m 700 "$HOME/.codex-autowake"
+      [ -f "$HOME/.codex-autowake/config.json" ] || echo '{"enabled": false}' > "$HOME/.codex-autowake/config.json"
+      /usr/bin/python3 "$REPO/server/codex/codex_autowake.py" install
+    fi
+    if [ -n "$AGY" ]; then
+      mkdir -p -m 700 "$HOME/.agy-autowake"
+      [ -f "$HOME/.agy-autowake/config.json" ] || echo '{"enabled": false, "groups": {"Gemini": {"daily": false, "weekly": false}, "Claude": {"daily": false, "weekly": false}}}' > "$HOME/.agy-autowake/config.json"
+      /usr/bin/python3 "$REPO/server/antigravity/agy_autowake.py" install
+    fi
+    "$STATE/prewarm.py" install-check-agent
+  } > "$LOG" 2>&1 || { tail -20 "$LOG" | sed "s|$HOME|~|g" >&2; say "Stopped: prewarm could not be set up (full log: $LOG). Undo everything with: ./install.sh uninstall" >&2; exit 1; }
+  rm -f "$LOG"
+  say "▸ Prewarm is ready on this Mac, and off until you set a time"
+fi
 open -g "$APP"
 
 if [ "$ROLE" = app ]; then
@@ -175,5 +232,6 @@ if [ "$ROLE" = app ]; then
   fi
 else
   say; say "Done. QuotaWindow is in the menu bar; click it to see your quota."
+  [ "$ROLE" != prewarm ] || say "For prewarm, open a card and set Weekdays and Weekends. If the Mac is asleep then, it sends on waking."
   say "Right-click it for Launch at Login. Remove it with: ./install.sh uninstall"
 fi

@@ -195,8 +195,12 @@ launchctl bootout "gui/$(id -u)/${CAFFEINATE_LABEL}" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST_PATH"
 echo "  Loaded: $PLIST_LABEL"
 
-# caffeinate only makes sense when a ping is actually going to happen.
-if [ "${ENABLED:-true}" = "true" ]; then
+# caffeinate only makes sense when a ping is actually going to happen, and never on a Mac someone
+# works on (install.sh prewarm): it would keep the display lit, and launchd runs a missed ping on waking.
+if [ "${AUTOWAKE_WORK_MAC:-0}" = "1" ]; then
+    rm -f "$CAFFEINATE_PLIST"
+    echo "  Skipped: $CAFFEINATE_LABEL (this Mac may sleep)"
+elif [ "${ENABLED:-true}" = "true" ]; then
     launchctl bootstrap "gui/$(id -u)" "$CAFFEINATE_PLIST"
     echo "  Loaded: $CAFFEINATE_LABEL"
 else

@@ -66,12 +66,18 @@ defaults write io.github.weichenyeh.QuotaWindow cardOrder -array codex claude ag
 gui ./install.sh > ~/out 2>&1; check "updates" '[ -d ~/.quotawindow/backup/QuotaWindow.app ] && pgrep -x QuotaWindow'
 check "the update keeps the card order" 'defaults read io.github.weichenyeh.QuotaWindow cardOrder | grep -m1 -E "codex|claude" | grep -q codex'
 
+gui ./install.sh prewarm > ~/out 2>&1; check "prewarm on this Mac installs" '[ "$(cat ~/.quotawindow/role)" = both ] && ls ~/Library/LaunchAgents | grep -q codex-autowake'
+check "its schedules are loaded" 'for l in com.autowake.ping com.yeh.codex-autowake com.yeh.prewarm.check; do gui launchctl print gui/$(id -u)/$l >/dev/null || exit 1; done'
+check "nothing is on before a time is set" 'grep -qx ENABLED=false ~/.claude-autowake/local.env && grep -q "\"enabled\": false" ~/.codex-autowake/config.json'
+T=$(date -v+1M +%H:%M); gui ~/.local/bin/prewarm set codex "$T" "$T" > ~/out 2>&1; sleep 75
+check "the schedule fires at the time set" 'grep -q "Codex" ~/.codex-autowake/run.log'; tail -3 ~/.codex-autowake/run.log
+
 /usr/bin/python3 -I -m unittest discover -s tests -q > ~/out 2>&1; check "Python tests" 'tail -1 ~/out | grep -q OK'
 for t in claude_usage cards; do ./tests/test_$t.sh > ~/out 2>&1; check "test_$t" 'tail -1 ~/out | grep -q OK'; done
 gui ./tests/test_time_field.sh > ~/out 2>&1; check "test_time_field" 'tail -1 ~/out | grep -q OK'
 ./tests/test_install.sh > ~/out 2>&1; check "test_install" 'tail -1 ~/out | grep -q OK'
 
-gui ./install.sh uninstall > ~/out 2>&1; sleep 2; check "removes everything it added" '[ -z "$(traces)" ] && ! pgrep -x QuotaWindow && ! defaults read io.github.weichenyeh.QuotaWindow >/dev/null 2>&1'
+gui ./install.sh uninstall > ~/out 2>&1; sleep 2; check "removes everything it added" '[ -z "$(traces)" ] && ! ls ~/Library/LaunchAgents 2>/dev/null | grep -qE "autowake|prewarm" && ! ls -d ~/.claude-autowake ~/.codex-autowake >/dev/null 2>&1 && ! pgrep -x QuotaWindow && ! defaults read io.github.weichenyeh.QuotaWindow >/dev/null 2>&1'
 check "leaves the official tools" '[ -x ~/.local/bin/codex ] && [ -x ~/.local/bin/claude ]'
 [ $BAD = 0 ] && echo "ALL PASSED" || echo "SOME FAILED"
 STEPS

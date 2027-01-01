@@ -206,7 +206,8 @@ struct PoolCard<ExpandedContent: View>: View {
         case let (a?, _): span = "on \(f.string(from: a))"
         default: span = "any day now"
         }
-        return "The always-on Mac's sign-in ends \(span) — screen-share in and run claude auth login"
+        return autowake.isLocal ? "Claude Code's sign-in ends \(span) — run claude auth login in Terminal"
+            : "The always-on Mac's sign-in ends \(span) — screen-share in and run claude auth login"
     }
 
     private var dailyHelp: String {
@@ -444,6 +445,11 @@ struct PoolScheduleEditor: View {
                     .font(.system(size: 10.5)).foregroundStyle(.tertiary)
             }
 
+            if autowake.isLocal && !Demo.on {
+                Text("If this Mac is asleep then, it sends on waking")
+                    .font(.system(size: 10.5)).foregroundStyle(.tertiary)
+            }
+
             if let line = dailyStatus(s) {
                 Text(line.text)
                     .font(.system(size: 10.5))
@@ -475,7 +481,7 @@ struct PoolScheduleEditor: View {
                         .foregroundStyle(pool.accent)
                 } else {
                     Text("Waiting for the next weekly reset")
-                        .help("Right after a weekly reset, the always-on Mac sends one request so the new week starts at once. If the daily time is under 5 hours away, it waits for that instead.")
+                        .help("Right after a weekly reset, one request is sent so the new week starts at once. If the daily time is under 5 hours away, it waits for that instead.")
                 }
                 if let t = flags?.lastFireTime {
                     let ok = flags?.lastFireOK ?? false

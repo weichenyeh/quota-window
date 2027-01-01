@@ -53,7 +53,15 @@ ONCE_LOG = ROOT / "once.log"
 WATCH_LOG = ROOT / "watch.log"
 EVENTS = ROOT / "logs"
 CATALOG = ROOT / "models.json"
-AGY = Path.home() / ".local" / "bin" / "agy"
+def installed_at(name):
+    """Where install.sh prewarm found a tool: a Mac in daily use may have it from npm, Homebrew or a desktop app."""
+    try:
+        return Path(json.loads((Path.home() / ".quotawindow" / "tools.json").read_text())[name])
+    except (OSError, ValueError, KeyError):
+        return Path("/nonexistent")
+
+
+AGY = installed_at("agy") if installed_at("agy").exists() else Path.home() / ".local" / "bin" / "agy"
 # Antigravity 的額度按模型群組各自計算，5 小時與每週視窗都在該群組第一次被使用時才開始，
 # 所以每個群組各送一次。模型不寫死：每次預熱前先跑 `agy models`，依下列規則挑每組最輕的一個，
 # 模型被下架也會自動換到現存的（2026-12-01 曾因寫死 gemini-3.8-flash-low 而失敗）。

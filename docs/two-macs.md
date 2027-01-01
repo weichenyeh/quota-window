@@ -1,8 +1,9 @@
-# Set up prewarm
+# Prewarm with two Macs
 
 English · [繁體中文](two-macs.zh-TW.md) · [Back to the README](../README.md)
 
 **An always-on Mac sends a message at a set time, so your quota resets while you are working.** The Mac you work on can stay closed.
+With one Mac you don't need this page: run `./install.sh prewarm` and set the times in the app.
 
 ## Architecture
 

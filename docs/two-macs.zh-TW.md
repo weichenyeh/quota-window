@@ -1,8 +1,9 @@
-# 預熱設定
+# 以兩台 Mac 預熱
 
 [English](two-macs.md) · 繁體中文 · [返回說明](../README.zh-TW.md)
 
 **由常開的 Mac 於指定時間送出訊息，使額度在工作期間重置。** 工作用的 Mac 可保持闔上。
+只有一台 Mac 時無須閱讀本頁：執行 `./install.sh prewarm`，再於 App 設定時間。
 
 ## 架構
 

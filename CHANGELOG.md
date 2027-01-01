@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 — not released yet
+
+- **Prewarm works with one Mac.** `./install.sh prewarm` sends the messages from the Mac you use. It asks for no password, doesn't keep the Mac awake, and sends nothing until you set a time. A time missed while the Mac was asleep is sent on waking.
+- **Uninstalling removes it all**, schedules, settings and logs included, when prewarm runs on the same Mac.
+- **The README opens with a picture of the whole panel.**
+
 ## 0.1.1 — 2027-01-01
 
 - **Every reset reads the same**: the time, then what is left, such as "Resets Fri 09:12 · 6d 11h". Claude and Antigravity used to count down while Codex showed the time, and a weekday alone could mean today or next week.

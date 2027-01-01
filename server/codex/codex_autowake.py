@@ -39,8 +39,16 @@ LOCAL_ENV = ROOT / "local.env"
 LOG = ROOT / "run.log"
 ONCE_LOG = ROOT / "once.log"
 EVENTS = ROOT / "logs"
+def installed_at(name):
+    """Where install.sh prewarm found a tool: a Mac in daily use may have it from npm, Homebrew or a desktop app."""
+    try:
+        return Path(json.loads((Path.home() / ".quotawindow" / "tools.json").read_text())[name])
+    except (OSError, ValueError, KeyError):
+        return Path("/nonexistent")
+
+
 # QW_CODEX：選單列 App 找到的位置；排程執行時依序找常見的安裝位置。
-CODEX = next((p for p in (Path(os.environ.get("QW_CODEX") or "/nonexistent"), Path.home() / ".local/bin/codex",
+CODEX = next((p for p in (Path(os.environ.get("QW_CODEX") or "/nonexistent"), installed_at("codex"), Path.home() / ".local/bin/codex",
                           Path("/opt/homebrew/bin/codex"), Path("/usr/local/bin/codex")) if p.exists()),
              Path.home() / ".local/bin/codex")
 MODEL = "gpt-6-luna"

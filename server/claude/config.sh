@@ -102,6 +102,8 @@ unset _raw_ping_times _t
 # Override with CLAUDE_BIN= in local.env if claude lives somewhere else.
 CLAUDE_BIN="$(autowake_local CLAUDE_BIN)"
 CLAUDE_BIN="${CLAUDE_BIN:-$HOME/.local/bin/claude}"
+# A claude installed with npm needs the node next to it.
+export PATH="$(dirname "$CLAUDE_BIN"):$PATH"
 
 # Model to use — haiku is cheapest, just enough to start the window.
 CLAUDE_MODEL="haiku"

@@ -4,7 +4,7 @@
 
 **於 Mac 選單列並列顯示 Claude Code、Codex 與 Antigravity 的剩餘額度。**
 
-![選單列顯示各服務的已用比例](docs/images/menu-bar.png)
+![選單列顯示各服務的已用比例，面板列出每份額度與重置時間](docs/images/hero.png)
 
 | | 特點 | 說明 |
 |:-:|---|---|
@@ -44,16 +44,15 @@ cd quota-window
 
 ### 一台或兩台 Mac
 
-**查看額度只需一台 Mac。** 第二台僅用於[預熱](#預熱)，因為預熱需要一台保持開機的 Mac。
+**一台 Mac 即可使用全部功能。** 第二台僅用於讓[預熱](#預熱)在平時使用的 Mac 睡眠時仍準時送出。
 
-| 用途 | 電腦 | 執行的指令 |
+| 需求 | 執行的指令 | 預熱送出的時間 |
 |---|---|---|
-| 查看額度 | 工作用的 Mac | `./install.sh` |
-| 查看額度，並定時預熱 | 常開的 Mac | `./install.sh server` |
-| | 工作用的 Mac（於前者之後） | `QW_SERVER=my-mac-mini ./install.sh app` |
+| 查看額度 | `./install.sh` | 不送出 |
+| 以一台 Mac 查看額度並預熱 | `./install.sh prewarm` | 電腦開啟時準時送出；睡眠時於喚醒後送出 |
+| 另有一台保持開機的 Mac | 於該電腦執行 `./install.sh server`，再於本機執行 `QW_SERVER=<SSH 主機名稱> ./install.sh app` | 準時送出，本機闔上亦然 |
 
-`my-mac-mini` 請替換為 SSH 連線使用的主機名稱。完成後，卡片右上方會出現時鐘按鈕，顯示下次預熱的時間；展開卡片即可修改時間，訊息則由常開的 Mac 送出。
-兩台電腦的事前準備見[預熱設定](docs/two-macs.zh-TW.md)。
+安裝預熱後，每張卡片右上方會出現時鐘按鈕。展開卡片即可設定時間，設定之前不會送出任何訊息。使用兩台 Mac 時，請先閱讀[以兩台 Mac 預熱](docs/two-macs.zh-TW.md)。
 
 <details>
 <summary>以範例資料試用（無須帳號）</summary>
@@ -90,7 +89,7 @@ open -n app/build/QuotaWindow.app --args --demo
 
 ![未預熱與預熱的比較：以一輪額度可使用 2.5 小時為例](docs/images/prewarm.zh-TW.svg)
 
-上圖假設一輪額度可使用 2.5 小時。預熱會消耗少量額度，不會增加總額度。此功能目前需要另一台保持開機的 Mac，見[一台或兩台 Mac](#一台或兩台-mac)。
+上圖假設一輪額度可使用 2.5 小時。預熱會消耗少量額度，不會增加總額度。設定方式見[一台或兩台 Mac](#一台或兩台-mac)。
 
 ## 運作方式
 
@@ -104,7 +103,7 @@ open -n app/build/QuotaWindow.app --args --demo
 | 七天統計 | 本機的 Claude Code 與 Antigravity 對話紀錄 | `~/.cache/quotawindow/habits.json`：用量、專案名稱、部分對話的開頭文字 | 無 |
 | 官方工具 | 各自的登入與設定 | 各自的檔案 | 所屬服務商 |
 
-無須管理員密碼、完整磁碟取用權限或輔助使用權限，亦不建立背景工作。Claude 五小時額度首次超過 75% 時，macOS 將詢問是否允許通知。
+無須管理員密碼、完整磁碟取用權限或輔助使用權限，亦不建立背景工作。選擇安裝預熱時，才會於 `~/Library/LaunchAgents` 加入排程。Claude 五小時額度首次超過 75% 時，macOS 將詢問是否允許通知。
 
 ### 如何判斷已安裝的工具
 
@@ -153,13 +152,13 @@ git pull && ./install.sh      # 更新，前一版保留於 ~/.quotawindow/backu
 - **來源**：以 Dan Butuc 的 [Claude Usage Monitor](https://github.com/theDanButuc/Claude-Usage-Monitor) 於 2026 年 4 月的版本為基礎，並保留其提交紀錄。2026 年 12 月起加入 Codex、Antigravity 與預熱；自 0.1.0 起，額度一律由官方工具查詢。
 - **驗證方式**：每次修改皆於 GitHub 執行測試；發行之前，另於全新的 macOS 虛擬機完成安裝、更新與移除。詳見[發行流程](RELEASING.md)（英文）。
 - **維護情況**：由一人維護並每日使用，於空閒時間修正。[提交紀錄](https://github.com/weichenyeh/quota-window/commits/main)可查看進行中的工作，[更新紀錄](CHANGELOG.md)列出各版本的變更。
-- **後續規劃**：先支援以單一 Mac 預熱，再驗證 macOS 13 至 15。進入 1.0 的條件見[版號的意義](RELEASING.md#what-a-number-promises)（英文）。
+- **後續規劃**：驗證 macOS 13 至 15。進入 1.0 的條件見[版號的意義](RELEASING.md#what-a-number-promises)（英文）。
 
 ## 相關文件
 
 | | 文件 | 內容 |
 |:-:|---|---|
-| ![](docs/icons/server.svg) | [預熱設定](docs/two-macs.zh-TW.md) | 以常開的 Mac 定時預熱 |
+| ![](docs/icons/server.svg) | [以兩台 Mac 預熱](docs/two-macs.zh-TW.md) | 由另一台常開的 Mac 準時預熱 |
 | ![](docs/icons/file.svg) | [更新紀錄](CHANGELOG.md) | 各版本的變更（英文） |
 | ![](docs/icons/shield.svg) | [安全說明](SECURITY.md) | 憑證處理與問題通報（英文） |
 | ![](docs/icons/reset.svg) | [發行流程](RELEASING.md) | 測試與發行步驟（英文） |

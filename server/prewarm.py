@@ -40,6 +40,15 @@ AGENTS = HOME / "Library" / "LaunchAgents"
 CONFIG = HOME / ".quotawindow" / "prewarm.json"
 PY = "/usr/bin/python3"
 
+
+def installed_at(name):
+    """Where install.sh prewarm found a tool: a Mac in daily use may have it from npm, Homebrew or a desktop app."""
+    try:
+        return Path(json.loads((Path.home() / ".quotawindow" / "tools.json").read_text())[name])
+    except (OSError, ValueError, KeyError):
+        return Path("/nonexistent")
+
+
 SERVICES = {
     "codex": {
         "label": "com.yeh.codex-autowake",
@@ -213,8 +222,13 @@ def service_status(svc):
 # therefore only runs inside the login session (from a LaunchAgent) and writes AUTH;
 # everything else reads that file. A stale file means nobody is logged in on the Mac mini.
 
+def tool(name):
+    path = installed_at(name)
+    return str(path if path.exists() else BIN / name)
+
+
 def run_quiet(cmd, timeout=90, cwd=None):
-    env = dict(os.environ, PATH=str(BIN) + ":/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+    env = dict(os.environ, PATH=os.path.dirname(cmd[0]) + ":" + str(BIN) + ":/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd,
                            env=env, stdin=subprocess.DEVNULL)
@@ -229,7 +243,7 @@ def check():
     work = Path(tempfile.mkdtemp())
     result = {"checked_at": stamp}
 
-    rc, out = run_quiet([str(BIN / "claude"), "auth", "status"])
+    rc, out = run_quiet([tool("claude"), "auth", "status"])
     try:
         logged = json.loads(out[out.index("{"):out.rindex("}") + 1]).get("loggedIn")
     except ValueError:
@@ -237,12 +251,12 @@ def check():
     result["claude"] = {"state": "ok" if logged else ("needs_sign_in" if logged is False else "error"),
                         "detail": "" if logged else out.strip()[-200:]}
     if logged:
-        rc, out = run_quiet([str(BIN / "claude"), "auth", "status", "--text"])
+        rc, out = run_quiet([tool("claude"), "auth", "status", "--text"])
         ends = parse_sign_in_ends(out)
         if ends:
             result["claude"]["sign_in_ends"] = ends
 
-    rc, out = run_quiet([str(BIN / "agy"), "-p", "/usage"], cwd=str(work))
+    rc, out = run_quiet([tool("agy"), "-p", "/usage"], cwd=str(work))
     if "Limit Remaining" in out:
         state = "ok"
     elif "authentication" in out.lower() or "log in" in out.lower():
@@ -251,7 +265,7 @@ def check():
         state = "error"
     result["antigravity"] = {"state": state, "detail": "" if state == "ok" else out.strip()[-200:]}
 
-    rc, out = run_quiet([str(BIN / "codex"), "login", "status"])
+    rc, out = run_quiet([tool("codex"), "login", "status"])
     result["codex"] = {"state": "ok" if "Logged in" in out else "needs_sign_in", "detail": out.strip()[-200:]}
 
     write_private(AUTH, json.dumps(result, ensure_ascii=False, indent=2) + "\n")

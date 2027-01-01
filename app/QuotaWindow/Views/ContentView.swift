@@ -390,9 +390,10 @@ struct ContentView: View {
     private var pollingProblem: String? {
         guard let aw = autowake.services["antigravity"], aw.watchLoaded || aw.watchLastPoll != nil else { return nil }
         let lastOK = aw.watchLastOkPoll
+        if autowake.isLocal && aw.watchLastError == nil { return nil }   // a Mac that was asleep has not failed
         let stale = lastOK.map { Date().timeIntervalSince($0) > 3600 } ?? (aw.watchLastError != nil)
         guard stale else { return nil }
-        return "Quota check failing on \(autowake.host)" + (lastOK.map { " since \(PoolFormatting.shortOrTime($0))" } ?? "")
+        return "Quota check failing" + (autowake.isLocal ? "" : " on \(autowake.host)") + (lastOK.map { " since \(PoolFormatting.shortOrTime($0))" } ?? "")
     }
 
     @ViewBuilder private var footer: some View {
@@ -432,7 +433,7 @@ struct ContentView: View {
                     Label(note, systemImage: "exclamationmark.circle")
                         .font(.system(size: 10))
                         .foregroundStyle(.orange)
-                        .help("The always-on Mac checks Antigravity quotas every 15 minutes to catch resets. Details: prewarm agy")
+                        .help("Prewarm checks Antigravity quotas every 15 minutes to catch resets. Details: prewarm agy")
                 }
             }
 

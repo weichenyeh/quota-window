@@ -47,6 +47,10 @@ struct AutowakeStatus {
 
     /// A plain sentence when sign-in needs attention, nil when fine.
     var authProblem: String? {
+        // On the Mac in use a check that is late only means it was asleep.
+        if AutowakeService.shared.isLocal {
+            return authState == "needs_sign_in" ? "Signed out, so prewarm can't send. Sign in again in Terminal" : nil
+        }
         switch authState {
         case "needs_sign_in": return "Signed out on the always-on Mac — screen-share in and sign in again"
         case "no_session":    return "Nobody is logged in on the always-on Mac — prewarm can't run until someone logs in"
