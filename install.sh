@@ -71,7 +71,8 @@ say "  Antigravity   ${AGY:-not installed}"
 [ -n "$CLAUDE$CODEX$AGY" ] || [ "$ROLE" = app ] || fail "install Claude Code, Codex or Antigravity CLI and sign in first."
 
 if [ "$ROLE" != server ]; then
-  xcrun --find swiftc >/dev/null 2>&1 || fail "Apple's Command Line Tools are missing. Run: xcode-select --install"
+  # xcode-select first: on a Mac without the tools, xcrun opens a dialog.
+  { xcode-select -p && xcrun --find swiftc; } >/dev/null 2>&1 || fail "Apple's Command Line Tools are missing. Run: xcode-select --install"
 fi
 if [ "$ROLE" = app ] && { [ -z "$SERVER" ] || [ "$SERVER" = local ]; }; then
   fail "name the always-on Mac: QW_SERVER=<ssh host> ./install.sh app"
