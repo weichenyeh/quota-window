@@ -3,16 +3,16 @@
 **A release is a tag on `main` that passed the tests, published as a GitHub pre-release.** People install from the source, so there is no file to sign yet.
 
 1. **Write it down.** Set the number in `VERSION`, and date its section in `CHANGELOG.md`. Run `./docs/screenshots.sh` if the panel changed.
-2. **Use it first.** Install it on both of the maintainer's Macs and use it for a day.
+2. **Use it first.** Install it on the maintainer's own Mac and use it. Problems found later go into the next number.
 3. **Try it as a stranger**, in a clean virtual machine: see below.
-4. **Tag it.** `git tag v0.1.0 && git push origin v0.1.0`. GitHub tests that commit again, checks that the tag matches `VERSION`, and publishes the changelog section.
+4. **Push, wait for the tests on GitHub to pass, then tag.** `git tag v0.1.0 && git push origin v0.1.0`; never `--tags`, because the original project's tags are in this repository too. GitHub tests that commit again, checks that the tag matches `VERSION`, and publishes the changelog section.
 5. **Check the page.** Open the release signed out of GitHub and install from it once.
 
 ## What a number promises
 
 | Stage | Number | Who it is for | What it promises | Moves on when |
 |---|---|---|---|---|
-| Trial | none | The maintainer | Nothing | The clean Mac test passes, and it has been used for a day |
+| Trial | none | The maintainer | Nothing | The clean Mac test passes, and the maintainer uses it |
 | Preview | 0.1.0, 0.2.0, … | Anyone | It installs and can be removed completely. Settings and screens may still change | The three conditions below are met |
 | Stable | 1.0.0 and up | Anyone | An update keeps your settings. A breaking change gets a new major number | |
 

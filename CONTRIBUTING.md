@@ -4,7 +4,7 @@
 
 ## Report a problem
 
-[Open an issue](https://github.com/weichenyeh/quota-window/issues/new/choose). The form asks for the version, your macOS and the tools you use.
+[Open an issue](https://github.com/weichenyeh/quota-window/issues/new/choose). Paste what `./install.sh --report` prints: it has the versions and the reason a quota could not be read.
 Leave out email addresses, credentials and conversation logs. For a security problem, follow [SECURITY.md](SECURITY.md) instead.
 
 ## Send a change

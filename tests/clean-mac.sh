@@ -57,6 +57,8 @@ check "no window opens by itself" '[ "${W%% *}" = 0 ] && [ "${W##* }" -gt 0 ]'
 check "no background job" '! ls ~/Library/LaunchAgents 2>/dev/null | grep -E "autowake|prewarm"'
 snap codex-signed-out; check "only Codex, signed out" 'grep -q "^Codex" ~/codex-signed-out.tooltip.txt && ! grep -qE "^(Claude|Antigravity)" ~/codex-signed-out.tooltip.txt'
 
+./install.sh --report > ~/out 2>&1; cat ~/out; check "a report names what can't be read" 'grep -q "^Codex: quota NOT read" ~/out && grep -q "^Claude Code: not found" ~/out'
+
 curl -fsSL https://claude.ai/install.sh | bash > ~/out 2>&1; check "Claude Code installed with its own installer" '~/.local/bin/claude --version'
 snap two-tools-signed-out; check "picture with Claude Code added" '[ -s ~/two-tools-signed-out.png ]'
 

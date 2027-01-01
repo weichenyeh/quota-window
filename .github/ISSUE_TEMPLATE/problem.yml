@@ -25,18 +25,12 @@ body:
       description: For an install problem, paste what ./install.sh printed. / 安裝問題請貼上 ./install.sh 顯示的文字。
     validations:
       required: true
-  - type: input
-    id: version
+  - type: textarea
+    id: report
     attributes:
-      label: QuotaWindow version / 版本
-      description: On the Cards page, or in the VERSION file if it didn't install. / 見卡片設定；未能安裝時見 VERSION 檔。
-    validations:
-      required: true
-  - type: input
-    id: mac
-    attributes:
-      label: macOS version and chip / macOS 版本與晶片
-      placeholder: macOS 26.2, Apple silicon
+      label: Report / 診斷內容
+      description: Run ./install.sh --report in the quota-window folder and paste the result. If it doesn't run, write your macOS version and chip. / 於 quota-window 資料夾執行 ./install.sh --report 並貼上結果；無法執行時，請填寫 macOS 版本與晶片。
+      render: text
     validations:
       required: true
   - type: checkboxes

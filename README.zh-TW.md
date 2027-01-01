@@ -111,7 +111,23 @@ git pull && ./install.sh      # 更新，前一版保留於 ~/.quotawindow/backu
 | … did not answer | 查詢逾時 | 檢查網路連線，再重新整理 |
 | 未顯示卡片 | 找不到該工具，或卡片已隱藏 | 於卡片設定確認；標示 Not installed 者，執行 `./install.sh --check` |
 
-其他問題請於 [Issues](https://github.com/weichenyeh/quota-window/issues) 回報，並附上卡片設定所示的版本。請勿附上電子郵件、登入憑證或對話紀錄。
+### 仍無法解決
+
+於 `quota-window` 資料夾執行下列指令，並將結果貼至 [Issue](https://github.com/weichenyeh/quota-window/issues/new/choose)：
+
+```bash
+./install.sh --report
+```
+
+內容包含版本、各工具的位置，以及額度能否讀取；無法讀取時，另附該工具的回應。
+家目錄與電子郵件已自動替換，且不會傳送至任何地方。張貼前請先看過一次。
+
+## 關於本專案
+
+- **來源**：以 Dan Butuc 的 [Claude Usage Monitor](https://github.com/theDanButuc/Claude-Usage-Monitor) 於 2026 年 4 月的版本為基礎，並保留其提交紀錄。2026 年 12 月起加入 Codex、Antigravity 與預熱；自 0.1.0 起，額度一律由官方工具查詢。
+- **驗證方式**：每次修改皆於 GitHub 執行測試；發行之前，另於全新的 macOS 虛擬機完成安裝、更新與移除。詳見[發行流程](RELEASING.md)（英文）。
+- **維護情況**：由一人維護並每日使用，於空閒時間修正。[提交紀錄](https://github.com/weichenyeh/quota-window/commits/main)可查看進行中的工作，[更新紀錄](CHANGELOG.md)列出各版本的變更。
+- **後續規劃**：先支援以單一 Mac 預熱，再驗證 macOS 13 至 15。進入 1.0 的條件見[版號的意義](RELEASING.md#what-a-number-promises)（英文）。
 
 ## 相關文件
 
@@ -125,5 +141,5 @@ git pull && ./install.sh      # 更新，前一版保留於 ~/.quotawindow/backu
 
 ## 授權
 
-採用 [MIT 授權](LICENSE)。本專案源自 Dan Butuc 的 [Claude Usage Monitor](https://github.com/theDanButuc/Claude-Usage-Monitor)（MIT）；
+採用 [MIT 授權](LICENSE)，與 Claude Usage Monitor 相同；
 服務標誌取自 [CodexBar](https://github.com/steipete/CodexBar)（MIT，© 2026 Peter Steinberger），圖示取自 [Lucide](https://lucide.dev)（ISC）。與 Anthropic、OpenAI 及 Google 無關。

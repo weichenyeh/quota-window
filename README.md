@@ -111,7 +111,23 @@ When a quota can't be read, the card shows what to do instead of numbers:
 | … did not answer | The query timed out | Check the network, then refresh |
 | No card | The tool was not found, or the card is hidden | Look on the Cards page; for "Not installed", run `./install.sh --check` |
 
-For anything else, [open an issue](https://github.com/weichenyeh/quota-window/issues) with the version from the Cards page. Leave out email addresses, credentials and conversation logs.
+### Still stuck?
+
+Run this in the `quota-window` folder, then paste the result into [an issue](https://github.com/weichenyeh/quota-window/issues/new/choose):
+
+```bash
+./install.sh --report
+```
+
+It prints versions, where each tool was found, and whether each quota could be read. When one couldn't, it adds what the tool answered.
+Your home folder and email addresses are replaced, and nothing is sent anywhere. Read it through before you post it.
+
+## About this project
+
+- **Where it comes from.** It started from Dan Butuc's [Claude Usage Monitor](https://github.com/theDanButuc/Claude-Usage-Monitor), as of April 2026; that history is kept here. Codex, Antigravity and prewarm were added from December 2026. Since 0.1.0 the official tools do every query.
+- **How a version is checked.** Each change runs the tests on GitHub. Before a release, a Mac that has never been used (a virtual machine) goes through install, update and removal. See [Releasing](RELEASING.md).
+- **How it is maintained.** One person uses it every day and fixes it in spare time. [Commits](https://github.com/weichenyeh/quota-window/commits/main) show what is being worked on, and the [changelog](CHANGELOG.md) what changed.
+- **What comes next.** Prewarm with a single Mac, then checks on macOS 13 to 15. The [conditions for 1.0](RELEASING.md#what-a-number-promises) are listed.
 
 ## Documents
 
@@ -125,5 +141,5 @@ For anything else, [open an issue](https://github.com/weichenyeh/quota-window/is
 
 ## License
 
-[MIT](LICENSE). Based on Dan Butuc's [Claude Usage Monitor](https://github.com/theDanButuc/Claude-Usage-Monitor) (MIT).
+[MIT](LICENSE), as is Claude Usage Monitor.
 Service logos from [CodexBar](https://github.com/steipete/CodexBar) (MIT, © 2026 Peter Steinberger), icons from [Lucide](https://lucide.dev) (ISC). Not affiliated with Anthropic, OpenAI or Google.

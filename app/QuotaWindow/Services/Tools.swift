@@ -48,9 +48,10 @@ enum Tools {
         return paths
     }
 
-    /// Runs a tool and returns what it printed. `status` is -1 when it could not start and -2 on timeout.
+    /// Runs a tool and returns what it printed, with its error messages when `errors` is set.
+    /// `status` is -1 when it could not start and -2 on timeout.
     static func run(_ tool: String, _ args: [String], in dir: URL? = nil, env: [String: String] = [:],
-                    timeout: TimeInterval) -> (text: String, status: Int32) {
+                    timeout: TimeInterval, errors: Bool = false) -> (text: String, status: Int32) {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: tool)
         proc.arguments = args
@@ -62,7 +63,7 @@ enum Tools {
         let out = Pipe()
         proc.standardInput = FileHandle.nullDevice
         proc.standardOutput = out
-        proc.standardError = FileHandle.nullDevice
+        proc.standardError = errors ? out : FileHandle.nullDevice
         do { try proc.run() } catch { return ("", -1) }
         let stop = DispatchWorkItem { if proc.isRunning { proc.terminate() } }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: stop)

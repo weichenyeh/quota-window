@@ -3,6 +3,7 @@
 #
 #   ./install.sh              see quota on this Mac: builds the menu bar app, nothing else
 #   ./install.sh --check      say what an install would need and change, then stop
+#   ./install.sh --report     print what a problem report needs: versions, and whether each quota can be read
 #   ./install.sh uninstall    remove the app, its settings and its cache
 #
 # Two Macs, with an always-on one sending prewarm requests (docs/two-macs.md):
@@ -38,9 +39,25 @@ find_tool() {  # the same order as the app (app/QuotaWindow/Services/Tools.swift
 }
 
 case "$ROLE" in
-  mac|app|server|uninstall|--check) ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  mac|app|server|uninstall|--check|--report) ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
+
+if [ "$ROLE" = --report ]; then
+  tidy() { sed "s|$HOME|~|g"; }
+  say "QuotaWindow $(cat "$REPO/VERSION") source, $(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo 'no git')"
+  say "macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)), $(uname -m), $(defaults read -g AppleLocale 2>/dev/null || echo '?')"
+  say "Build tools: $({ xcode-select -p && xcrun swiftc --version | head -1; } 2>/dev/null | paste -sd ' ' - | grep . || echo missing)"
+  if [ "$(plutil -extract QWReport raw "$APP/Contents/Info.plist" 2>/dev/null)" = true ]; then
+    "$APP/Contents/MacOS/QuotaWindow" --report
+  else
+    say "App: not installed, or older than this folder"
+    for t in claude codex agy; do say "$t: $(find_tool $t | tidy | grep . || echo 'not found')"; done
+  fi
+  crash="$(ls -t "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep '^QuotaWindow-' | head -1 || true)"
+  say "Latest crash: ${crash:-none}"
+  exit 0
+fi
 
 # ── Checks ────────────────────────────────────────────────────────────────
 [ "$(uname)" = "Darwin" ] || fail "QuotaWindow runs on macOS only."
@@ -126,7 +143,7 @@ fi
 say; say "▸ Building QuotaWindow $(cat "$REPO/VERSION")"
 LOG="$(mktemp)"
 if ! (cd "$REPO/app" && ./scripts/build.sh --no-dmg) >"$LOG" 2>&1; then
-  tail -20 "$LOG" >&2; fail "the build failed (full log: $LOG)."
+  tail -20 "$LOG" | sed "s|$HOME|~|g" >&2; fail "the build failed (full log: $LOG)."
 fi
 rm -f "$LOG"
 

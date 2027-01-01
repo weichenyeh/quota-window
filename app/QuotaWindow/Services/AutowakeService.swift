@@ -209,7 +209,7 @@ final class AutowakeService: ObservableObject {
         }
     }
 
-    private func readCodexCard() -> (String, Int32) {
+    func readCodexCard() -> (String, Int32) {
         let installed = ".codex-autowake/bin/codex_autowake.py"
         guard isLocal else { return shell("/usr/bin/python3 ~/\(installed) card", timeout: 52) }
         guard let codex = Tools.find("codex"), let bundled = Bundle.main.path(forResource: "codex_autowake", ofType: "py") else { return ("", -1) }

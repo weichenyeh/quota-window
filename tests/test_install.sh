@@ -21,6 +21,9 @@ done
 if run app; then fail "app without a server"; fi
 [ -z "$(files)" ] || fail "app changed files before its checks"
 
+run --report || fail "--report without the app"; grep -q "^App: not installed" "$D/out" || fail "--report says the app is missing"
+[ -z "$(files)" ] || fail "--report changed files"
+
 tool codex
 before=$(files)
 run --check || fail "--check"; [ "$(files)" = "$before" ] || fail "--check changed files"
@@ -30,6 +33,14 @@ run mac || fail "one Mac"
 [ ! -e "$D/home/Library/LaunchAgents" ] || fail "one Mac must not schedule anything"
 [ ! -e "$D/home/.local/bin/prewarm" ] || fail "one Mac must not add a command"
 if grep -qE '^(launchctl|ssh|osascript|sudo|pmset|curl)' "$D/calls"; then fail "one Mac called $(grep -E '^(launchctl|ssh|osascript|sudo|pmset|curl)' "$D/calls")"; fi
+[ "$(plutil -extract QWReport raw "$D/Apps/QuotaWindow.app/Contents/Info.plist")" = true ] || fail "install.sh --report would not find the app"
+# A report shows why a quota can't be read, without the home folder or an email address. The paths keep it off this Mac's own tools.
+printf '#!/bin/sh\n[ "$1" = --version ] && echo 9.9 && exit\necho "No plan for someone@example.com in $HOME/work" >&2; exit 3\n' > "$D/home/broken"; chmod +x "$D/home/broken"
+env -i HOME="$D/home" CFFIXED_USER_HOME="$D/home" PATH=/usr/bin:/bin TMPDIR="$D/" "$D/Apps/QuotaWindow.app/Contents/MacOS/QuotaWindow" --report \
+  -claudePath "$D/home/broken" -codexPath "$D/none" -agyPath "$D/none" > "$D/out" 2>&1 || fail "app --report"
+grep -q "^Claude Code: quota NOT read, exit 3 · 9.9 · .*~/broken" "$D/out" || fail "report: result"
+grep -q "| No plan for <email> in .*~/work" "$D/out" || fail "report: the reason, cleaned"
+rm -rf "$D/home/broken" "$D/home/Library"
 run mac || fail "update"; [ -d "$D/home/.quotawindow/backup/QuotaWindow.app" ] || fail "no backup on update"
 run uninstall || fail "uninstall"; [ "$(files)" = "$before" ] || fail "left behind: $(files)"
 

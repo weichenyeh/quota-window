@@ -119,6 +119,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <string>AppIcon</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>QWReport</key>          <true/>
     <key>LSUIElement</key>
     <true/>
 </dict>
